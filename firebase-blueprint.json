@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "ApprovedManager": {
+      "title": "ApprovedManager",
+      "description": "Authorized Google account allowed to access the Mashreq Desk manager console and trigger API actions.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase Google email address of the approved manager."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Human-readable name or desk label for the manager."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager"],
+          "description": "Assigned role for invited editors."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this manager currently holds active access."
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the primary admin who granted access."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "enum": ["amrgawish01@gmail.com"],
+          "maxLength": 160,
+          "description": "Primary admin owner scope for secure list queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when manager access was granted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when manager record was last updated."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "active",
+        "addedByUid",
+        "ownerEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Cloud-synced sweep cadence, display language, and Telegram delivery preferences for the newsroom.",
+      "type": "object",
+      "properties": {
+        "cadence": {
+          "type": "number",
+          "enum": [0, 6, 12, 24],
+          "description": "Automated sweep interval in hours (0 = manual)."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "ar"],
+          "description": "Default manager console editorial language."
+        },
+        "lastSweepIso": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of the most recent completed live news sweep."
+        },
+        "telegramLanguage": {
+          "type": "string",
+          "enum": ["en", "ar"],
+          "description": "Language used for Telegram briefings."
+        },
+        "telegramDigestCount": {
+          "type": "number",
+          "enum": [3, 5],
+          "description": "Number of top stories included in Telegram digests."
+        },
+        "telegramIncludeReferences": {
+          "type": "boolean",
+          "description": "Whether clickable reference URLs are included in Telegram messages."
+        },
+        "telegramAutoPushUrgent": {
+          "type": "boolean",
+          "description": "Whether scheduled sweeps auto-dispatch digests to Telegram."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the manager who last saved workspace settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace settings were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace settings were last updated."
+        }
+      },
+      "required": [
+        "cadence",
+        "language",
+        "lastSweepIso",
+        "telegramLanguage",
+        "telegramDigestCount",
+        "telegramIncludeReferences",
+        "telegramAutoPushUrgent",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonitoredSource": {
+      "title": "MonitoredSource",
+      "description": "Official government portal, Facebook page, wire agency, or broadcast outlet monitored for Middle East news.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "English name of the monitored source."
+        },
+        "nameAr": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Arabic name of the monitored source."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 500,
+          "pattern": "^https?://.+",
+          "description": "Public HTTP(S) URL of the monitored source."
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Normalized hostname of the source."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "government",
+            "facebook_official",
+            "wire_agency",
+            "broadcast",
+            "regional_press"
+          ],
+          "description": "Classification of the news source."
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Country or regional desk beat."
+        },
+        "authorityWeight": {
+          "type": "number",
+          "description": "Authority score between 1 and 100."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether this source is active during live sweeps."
+        },
+        "workspaceKey": {
+          "type": "string",
+          "enum": ["default"],
+          "maxLength": 32,
+          "description": "Workspace scope key for secure list queries."
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the manager who added the source."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when source was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when source was last updated."
+        }
+      },
+      "required": [
+        "name",
+        "nameAr",
+        "url",
+        "domain",
+        "kind",
+        "country",
+        "authorityWeight",
+        "enabled",
+        "workspaceKey",
+        "addedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QueueItem": {
+      "title": "QueueItem",
+      "description": "Prioritized Middle East news story synced in the manager Instagram Publishing Queue.",
+      "type": "object",
+      "properties": {
+        "headlineEn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "headlineAr": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "summaryEn": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "summaryAr": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "keyPointsEn": {
+          "type": "array",
+          "description": "Up to 6 English bullet points."
+        },
+        "keyPointsAr": {
+          "type": "array",
+          "description": "Up to 6 Arabic bullet points."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Egypt Policy",
+            "Regional Security",
+            "Economy",
+            "Diplomacy",
+            "Energy",
+            "Maritime & Trade"
+          ]
+        },
+        "regionTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "priorityScore": {
+          "type": "number"
+        },
+        "priorityTier": {
+          "type": "string",
+          "enum": ["urgent", "high", "standard"]
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "collectedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "primarySourceName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "primarySourceUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https?://.+"
+        },
+        "referenceEntries": {
+          "type": "array",
+          "description": "Up to 6 source attribution strings formatted as SourceName||URL."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "workflowStatus": {
+          "type": "string",
+          "enum": ["new", "drafted", "ready", "posted", "dismissed"]
+        },
+        "instagramDrafted": {
+          "type": "boolean"
+        },
+        "workspaceKey": {
+          "type": "string",
+          "enum": ["default"],
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "headlineEn",
+        "headlineAr",
+        "summaryEn",
+        "summaryAr",
+        "keyPointsEn",
+        "keyPointsAr",
+        "category",
+        "regionTag",
+        "priorityScore",
+        "priorityTier",
+        "publishedAt",
+        "collectedAt",
+        "primarySourceName",
+        "primarySourceUrl",
+        "referenceEntries",
+        "workflowStatus",
+        "instagramDrafted",
+        "workspaceKey",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/approved_managers/{managerId}": {
+      "schema": { "$ref": "#/entities/ApprovedManager" },
+      "description": "Allowlist of approved Google manager emails (PII-isolated; managed solely by primary admin)."
+    },
+    "/workspace_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Single workspace settings document ('default') synced across approved managers."
+    },
+    "/monitored_sources/{sourceId}": {
+      "schema": { "$ref": "#/entities/MonitoredSource" },
+      "description": "Configured websites, official portals, and Facebook pages scraped on schedule."
+    },
+    "/queue_items/{articleId}": {
+      "schema": { "$ref": "#/entities/QueueItem" },
+      "description": "Prioritized Middle East news stories and their Instagram publishing workflow state."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Mashreq Desk",
+  "description": "Middle East newsroom desk that monitors official government pages and regional news outlets, prioritizes breaking developments with source citations, sends Telegram briefings, and designs on-demand Instagram single and carousel posts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

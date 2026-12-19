@@ -1,0 +1,60 @@
+import type { NewsSource, TelegramPreferences } from './types';
+
+export const DEFAULT_SOURCES: NewsSource[] = [
+  {
+    id: 'src-cabinet-eg',
+    name: 'Egyptian Cabinet Portal',
+    nameAr: 'رئاسة مجلس الوزراء المصري',
+    url: 'https://www.cabinet.gov.eg/',
+    domain: 'cabinet.gov.eg',
+    kind: 'government',
+    country: 'Egypt',
+    authorityWeight: 34,
+    enabled: true,
+    addedAt: '2026-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'src-cabinet-fb',
+    name: 'Egypt Official Government Facebook Page',
+    nameAr: 'الصفحة الرسمية لرئاسة مجلس الوزراء (فيسبوك)',
+    url: 'https://www.facebook.com/share/1CNmqPs7cT/?mibextid=wwXIfr',
+    domain: 'facebook.com',
+    kind: 'facebook_official',
+    country: 'Egypt',
+    authorityWeight: 30,
+    enabled: true,
+    addedAt: '2026-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'src-reuters-ar',
+    name: 'Reuters Arabic',
+    nameAr: 'رويترز عربي',
+    url: 'https://www.reuters.com/ar/',
+    domain: 'reuters.com',
+    kind: 'wire_agency',
+    country: 'Middle East',
+    authorityWeight: 32,
+    enabled: true,
+    addedAt: '2026-12-01T08:00:00.000Z',
+  },
+  {
+    id: 'src-ajnet',
+    name: 'Al Jazeera Net',
+    nameAr: 'الجزيرة نت',
+    url: 'https://www.ajnet.me/',
+    domain: 'ajnet.me',
+    kind: 'broadcast',
+    country: 'Middle East',
+    authorityWeight: 28,
+    enabled: true,
+    addedAt: '2026-12-01T08:00:00.000Z',
+  },
+];
+
+export const DEFAULT_TELEGRAM_PREFS: TelegramPreferences = {
+  autoPushUrgent: false,
+  digestCount: 3,
+  language: 'ar',
+  includeReferences: true,
+  channelHandle: '@mashreq_desk_news',
+};

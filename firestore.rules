@@ -1,0 +1,503 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Phase 3: Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 160
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function emailToId(email) {
+      return email.lower().replace('[^a-z0-9_-]', '_');
+    }
+
+    // Bootstrapped primary admin (verified Google account only)
+    function isPrimaryAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email.lower() == 'amrgawish01@gmail.com';
+    }
+
+    // Pre-approved team managers (verified Google accounts only)
+    function isDefaultApprovedManager() {
+      return isVerifiedUser()
+        && request.auth.token.email.lower() in ['youmnaa.aymann@gmail.com'];
+    }
+
+    // Single request-constant RBAC lookup against /approved_managers
+    function isApprovedManager() {
+      return isPrimaryAdmin() || isDefaultApprovedManager() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/approved_managers/$(emailToId(request.auth.token.email)))
+        && get(/databases/$(database)/documents/approved_managers/$(emailToId(request.auth.token.email))).data.active == true
+      );
+    }
+
+    // Pillar 5: Bounded array validator
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 600));
+    }
+
+    // --- Pillar 2: Standalone Validation Blueprints (synced verbatim with firebase-blueprint.json) ---
+    function isValidApprovedManager(data, managerId) {
+      return data.keys().hasAll([
+          'email',
+          'displayName',
+          'role',
+          'active',
+          'addedByUid',
+          'ownerEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'displayName',
+          'role',
+          'active',
+          'addedByUid',
+          'ownerEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 160
+        && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$')
+        && emailToId(data.email) == managerId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.role == 'manager'
+        && data.active is bool
+        && data.addedByUid is string
+        && data.addedByUid.size() >= 1
+        && data.addedByUid.size() <= 128
+        && data.addedByUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.ownerEmail == 'amrgawish01@gmail.com'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data) {
+      return data.keys().hasAll([
+          'cadence',
+          'language',
+          'lastSweepIso',
+          'telegramLanguage',
+          'telegramDigestCount',
+          'telegramIncludeReferences',
+          'telegramAutoPushUrgent',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cadence',
+          'language',
+          'lastSweepIso',
+          'telegramLanguage',
+          'telegramDigestCount',
+          'telegramIncludeReferences',
+          'telegramAutoPushUrgent',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.cadence is number
+        && data.cadence in [0, 6, 12, 24]
+        && data.language is string
+        && data.language in ['en', 'ar']
+        && data.lastSweepIso is string
+        && data.lastSweepIso.size() <= 64
+        && data.telegramLanguage is string
+        && data.telegramLanguage in ['en', 'ar']
+        && data.telegramDigestCount is number
+        && data.telegramDigestCount in [3, 5]
+        && data.telegramIncludeReferences is bool
+        && data.telegramAutoPushUrgent is bool
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUid.size() >= 1
+        && data.updatedByUid.size() <= 128
+        && data.updatedByUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonitoredSource(data) {
+      return data.keys().hasAll([
+          'name',
+          'nameAr',
+          'url',
+          'domain',
+          'kind',
+          'country',
+          'authorityWeight',
+          'enabled',
+          'workspaceKey',
+          'addedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'nameAr',
+          'url',
+          'domain',
+          'kind',
+          'country',
+          'authorityWeight',
+          'enabled',
+          'workspaceKey',
+          'addedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.nameAr is string
+        && data.nameAr.size() >= 1
+        && data.nameAr.size() <= 120
+        && data.url is string
+        && data.url.size() >= 8
+        && data.url.size() <= 500
+        && data.url.matches('^https?://.+')
+        && data.domain is string
+        && data.domain.size() >= 1
+        && data.domain.size() <= 120
+        && data.kind is string
+        && data.kind in [
+          'government',
+          'facebook_official',
+          'wire_agency',
+          'broadcast',
+          'regional_press'
+        ]
+        && data.country is string
+        && data.country.size() >= 1
+        && data.country.size() <= 80
+        && data.authorityWeight is number
+        && data.authorityWeight >= 1
+        && data.authorityWeight <= 100
+        && data.enabled is bool
+        && data.workspaceKey == 'default'
+        && data.addedByUid is string
+        && data.addedByUid.size() >= 1
+        && data.addedByUid.size() <= 128
+        && data.addedByUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQueueItem(data) {
+      return data.keys().hasAll([
+          'headlineEn',
+          'headlineAr',
+          'summaryEn',
+          'summaryAr',
+          'keyPointsEn',
+          'keyPointsAr',
+          'category',
+          'regionTag',
+          'priorityScore',
+          'priorityTier',
+          'publishedAt',
+          'collectedAt',
+          'primarySourceName',
+          'primarySourceUrl',
+          'referenceEntries',
+          'workflowStatus',
+          'instagramDrafted',
+          'workspaceKey',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'headlineEn',
+          'headlineAr',
+          'summaryEn',
+          'summaryAr',
+          'keyPointsEn',
+          'keyPointsAr',
+          'category',
+          'regionTag',
+          'priorityScore',
+          'priorityTier',
+          'publishedAt',
+          'collectedAt',
+          'primarySourceName',
+          'primarySourceUrl',
+          'referenceEntries',
+          'imageUrl',
+          'workflowStatus',
+          'instagramDrafted',
+          'workspaceKey',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.headlineEn is string
+        && data.headlineEn.size() >= 1
+        && data.headlineEn.size() <= 240
+        && data.headlineAr is string
+        && data.headlineAr.size() >= 1
+        && data.headlineAr.size() <= 240
+        && data.summaryEn is string
+        && data.summaryEn.size() <= 1200
+        && data.summaryAr is string
+        && data.summaryAr.size() <= 1200
+        && isValidStringList(data.keyPointsEn, 6)
+        && isValidStringList(data.keyPointsAr, 6)
+        && data.category is string
+        && data.category in [
+          'Egypt Policy',
+          'Regional Security',
+          'Economy',
+          'Diplomacy',
+          'Energy',
+          'Maritime & Trade'
+        ]
+        && data.regionTag is string
+        && data.regionTag.size() >= 1
+        && data.regionTag.size() <= 80
+        && data.priorityScore is number
+        && data.priorityScore >= 0
+        && data.priorityScore <= 100
+        && data.priorityTier is string
+        && data.priorityTier in ['urgent', 'high', 'standard']
+        && data.publishedAt is string
+        && data.publishedAt.size() <= 64
+        && data.collectedAt is string
+        && data.collectedAt.size() <= 64
+        && data.primarySourceName is string
+        && data.primarySourceName.size() >= 1
+        && data.primarySourceName.size() <= 120
+        && data.primarySourceUrl is string
+        && data.primarySourceUrl.size() >= 8
+        && data.primarySourceUrl.size() <= 500
+        && data.primarySourceUrl.matches('^https?://.+')
+        && isValidStringList(data.referenceEntries, 6)
+        && (!('imageUrl' in data) || (
+          data.imageUrl is string
+          && data.imageUrl.size() <= 600
+          && (data.imageUrl.size() == 0 || data.imageUrl.matches('^https?://.+'))
+        ))
+        && data.workflowStatus is string
+        && data.workflowStatus in ['new', 'drafted', 'ready', 'posted', 'dismissed']
+        && data.instagramDrafted is bool
+        && data.workspaceKey == 'default'
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUid.size() >= 1
+        && data.updatedByUid.size() <= 128
+        && data.updatedByUid.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection 1: /approved_managers/{managerId} (PII-isolated) ---
+    match /approved_managers/{managerId} {
+      allow get: if isVerifiedUser()
+        && isValidId(managerId)
+        && (isPrimaryAdmin() || emailToId(request.auth.token.email) == managerId);
+
+      allow list: if isPrimaryAdmin()
+        && resource.data.ownerEmail == 'amrgawish01@gmail.com';
+
+      allow create: if isPrimaryAdmin()
+        && isValidId(managerId)
+        && isValidApprovedManager(incoming(), managerId)
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isPrimaryAdmin()
+        && isValidId(managerId)
+        && isValidApprovedManager(incoming(), managerId)
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active', 'updatedAt']);
+
+      allow delete: if isPrimaryAdmin()
+        && isValidId(managerId);
+    }
+
+    // --- Collection 2: /workspace_settings/{settingId} ---
+    match /workspace_settings/{settingId} {
+      allow get: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isApprovedManager();
+
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidWorkspaceSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedManager();
+
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidWorkspaceSettings(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'cadence',
+          'language',
+          'lastSweepIso',
+          'telegramLanguage',
+          'telegramDigestCount',
+          'telegramIncludeReferences',
+          'telegramAutoPushUrgent',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && isApprovedManager();
+    }
+
+    // --- Collection 3: /monitored_sources/{sourceId} ---
+    match /monitored_sources/{sourceId} {
+      allow get: if isVerifiedUser()
+        && isValidId(sourceId)
+        && isApprovedManager();
+
+      allow list: if isVerifiedUser()
+        && resource.data.workspaceKey == 'default'
+        && isApprovedManager();
+
+      allow create: if isVerifiedUser()
+        && isValidId(sourceId)
+        && isValidMonitoredSource(incoming())
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedManager();
+
+      allow update: if isVerifiedUser()
+        && isValidId(sourceId)
+        && isValidMonitoredSource(incoming())
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().workspaceKey == existing().workspaceKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isPrimaryAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'nameAr',
+            'url',
+            'domain',
+            'kind',
+            'country',
+            'authorityWeight',
+            'enabled',
+            'updatedAt'
+          ]))
+          || incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt'])
+        )
+        && isApprovedManager();
+
+      allow delete: if isVerifiedUser()
+        && isValidId(sourceId)
+        && isApprovedManager();
+    }
+
+    // --- Collection 4: /queue_items/{articleId} ---
+    match /queue_items/{articleId} {
+      allow get: if isVerifiedUser()
+        && isValidId(articleId)
+        && isApprovedManager();
+
+      allow list: if isVerifiedUser()
+        && resource.data.workspaceKey == 'default'
+        && isApprovedManager();
+
+      allow create: if isVerifiedUser()
+        && isValidId(articleId)
+        && isValidQueueItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedManager();
+
+      allow update: if isVerifiedUser()
+        && isValidId(articleId)
+        && isValidQueueItem(incoming())
+        && incoming().workspaceKey == existing().workspaceKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Terminal state lock: once posted, only primary admin can override
+          (isPrimaryAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'headlineEn',
+            'headlineAr',
+            'summaryEn',
+            'summaryAr',
+            'keyPointsEn',
+            'keyPointsAr',
+            'category',
+            'regionTag',
+            'priorityScore',
+            'priorityTier',
+            'publishedAt',
+            'collectedAt',
+            'primarySourceName',
+            'primarySourceUrl',
+            'referenceEntries',
+            'imageUrl',
+            'workflowStatus',
+            'instagramDrafted',
+            'updatedByUid',
+            'updatedAt'
+          ]))
+          || (
+            existing().workflowStatus != 'posted'
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['workflowStatus', 'updatedByUid', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['workflowStatus', 'instagramDrafted', 'updatedByUid', 'updatedAt'])
+            )
+          )
+        )
+        && isApprovedManager();
+
+      allow delete: if isVerifiedUser()
+        && isValidId(articleId)
+        && isPrimaryAdmin();
+    }
+  }
+}
