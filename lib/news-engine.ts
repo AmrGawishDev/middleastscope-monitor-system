@@ -1,4 +1,5 @@
 import type {
+  EventLifecycle,
   InstagramFormat,
   InstagramSlide,
   LanguageMode,
@@ -11,6 +12,11 @@ import type {
   SourceReference,
   WorkflowStatus,
 } from './types';
+import {
+  classifyTierFromScore,
+  evaluateArticlePriority,
+  normalizeScore10,
+} from './news-prioritization';
 
 const PRIVATE_HOST_PATTERNS = [
   /^localhost$/i,
@@ -74,7 +80,15 @@ export function detectSourceKind(rawUrl: string): SourceKind {
   if (domain.includes('facebook.com') || domain.includes('fb.com')) {
     return 'facebook_official';
   }
-  if (domain.endsWith('.gov.eg') || domain.includes('.gov.') || domain.endsWith('.gov')) {
+  if (
+    domain.endsWith('.gov.eg') ||
+    domain.includes('.gov.') ||
+    domain.endsWith('.gov') ||
+    /(^|\.)(presidency|president|parliament|senate|mofa|mofaex|mfa|mod|fm|rhc|kingabdullah|sheikhmohammed|lebarmy|pcm|lp|finance)\./i.test(
+      domain
+    ) ||
+    /(arabsleague|leagueofarabstates|gcc-sg|oic-oci|unescwa)/i.test(domain)
+  ) {
     return 'government';
   }
   if (
@@ -117,97 +131,47 @@ export function defaultAuthorityWeight(kind: SourceKind): number {
 export interface PriorityInputs {
   sourceKinds: SourceKind[];
   referenceCount: number;
+  eventTimeIso?: string;
   publishedAtIso: string;
+  collectedAtIso?: string;
+  updatedAtIso?: string;
   nowIso?: string;
   category: NewsCategory;
   headline: string;
-  breakingImpact?: number; // 0-25
+  summary?: string;
+  breakingImpact?: number; // 0-20
+  eventLifecycle?: EventLifecycle;
+  isExceptionalEvent?: boolean;
+  isDuplicateCoverage?: boolean;
+  hasNewDevelopment?: boolean;
 }
 
-const HIGH_IMPACT_KEYWORDS = [
-  'cabinet',
-  'ceasefire',
-  'suez',
-  'central bank',
-  'summit',
-  'emergency',
-  'ministry',
-  'egypt',
-  'gaza',
-  'red sea',
-  'oil',
-  'gas',
-  'imf',
-  'treaty',
-  'مجلس الوزراء',
-  'عاجل',
-  'قناة السويس',
-  'البنك المركزي',
-  'قمة',
-  'اتفاق',
-  'مصر',
-];
-
 export function computePriorityScore(inputs: PriorityInputs): number {
-  const maxAuthority = inputs.sourceKinds.reduce(
-    (max, kind) => Math.max(max, defaultAuthorityWeight(kind)),
-    18
-  );
-
-  // Corroboration bonus (up to +16)
-  const corroborationBonus = Math.min(16, Math.max(0, inputs.referenceCount - 1) * 8);
-
-  // Recency score (0-20)
-  const nowMs = inputs.nowIso ? Date.parse(inputs.nowIso) : Date.now();
-  const pubMs = Date.parse(inputs.publishedAtIso);
-  const ageHours = Number.isFinite(pubMs) ? Math.max(0, (nowMs - pubMs) / 3_600_000) : 12;
-  let recencyScore = 4;
-  if (ageHours <= 2) recencyScore = 20;
-  else if (ageHours <= 6) recencyScore = 16;
-  else if (ageHours <= 12) recencyScore = 12;
-  else if (ageHours <= 24) recencyScore = 8;
-
-  // Regional policy/security weight (0-10)
-  const categoryScore: Record<NewsCategory, number> = {
-    'Egypt Policy': 10,
-    'Regional Security': 10,
-    Diplomacy: 9,
-    'Maritime & Trade': 9,
-    Economy: 8,
-    Energy: 7,
-  };
-
-  // Keyword & editorial impact (0-20)
-  const lowerHeadline = inputs.headline.toLowerCase();
-  const keywordHits = HIGH_IMPACT_KEYWORDS.filter((kw) =>
-    lowerHeadline.includes(kw.toLowerCase())
-  ).length;
-  const impactScore =
-    typeof inputs.breakingImpact === 'number'
-      ? Math.min(20, Math.max(0, inputs.breakingImpact))
-      : Math.min(20, 6 + keywordHits * 4);
-
-  const rawTotal =
-    maxAuthority +
-    corroborationBonus +
-    recencyScore +
-    (categoryScore[inputs.category] ?? 7) +
-    impactScore;
-
-  return normalizePriorityScore(rawTotal);
+  return evaluateArticlePriority({
+    sourceKinds: inputs.sourceKinds,
+    referenceCount: inputs.referenceCount,
+    eventTimeIso: inputs.eventTimeIso,
+    publishedAtIso: inputs.publishedAtIso,
+    collectedAtIso: inputs.collectedAtIso,
+    updatedAtIso: inputs.updatedAtIso,
+    nowIso: inputs.nowIso,
+    category: inputs.category,
+    headline: inputs.headline,
+    summary: inputs.summary,
+    breakingImpact: inputs.breakingImpact,
+    eventLifecycle: inputs.eventLifecycle,
+    isExceptionalEvent: inputs.isExceptionalEvent,
+    isDuplicateCoverage: inputs.isDuplicateCoverage,
+    hasNewDevelopment: inputs.hasNewDevelopment,
+  }).priorityScore;
 }
 
 export function normalizePriorityScore(rawScore: number): number {
-  if (!Number.isFinite(rawScore) || rawScore <= 0) return 1;
-  const scaled = rawScore > 10 ? Math.round(rawScore / 10) : Math.round(rawScore);
-  return Math.max(1, Math.min(10, scaled));
+  return normalizeScore10(rawScore);
 }
 
 export function classifyPriorityTier(score: number): PriorityTier {
-  const normalized = normalizePriorityScore(score);
-  if (normalized >= 8) return 'urgent';
-  if (normalized >= 5) return 'high';
-  return 'standard';
+  return classifyTierFromScore(score);
 }
 
 export function sortStoriesByPriority(articles: NewsArticle[]): NewsArticle[] {
@@ -215,7 +179,9 @@ export function sortStoriesByPriority(articles: NewsArticle[]): NewsArticle[] {
     if (b.priorityScore !== a.priorityScore) {
       return b.priorityScore - a.priorityScore;
     }
-    return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+    const timeB = Date.parse(b.updatedAt || b.eventTime || b.publishedAt) || 0;
+    const timeA = Date.parse(a.updatedAt || a.eventTime || a.publishedAt) || 0;
+    return timeB - timeA;
   });
 }
 
@@ -473,15 +439,15 @@ export function formatTelegramMessage(
   const points = isAr ? article.keyPointsAr : article.keyPointsEn;
   const priorityLabel = isAr
     ? article.priorityTier === 'urgent'
-      ? 'أولوية قصوى'
+      ? 'خبر عاجل'
       : article.priorityTier === 'high'
-        ? 'خبر مهم'
-        : 'موجز'
+        ? 'أولوية متوسطة'
+        : 'أولوية منخفضة'
     : article.priorityTier === 'urgent'
-      ? 'URGENT PRIORITY'
+      ? 'BREAKING NEWS (URGENT)'
       : article.priorityTier === 'high'
-        ? 'HIGH PRIORITY'
-        : 'REGIONAL BRIEF';
+        ? 'MEDIUM PRIORITY'
+        : 'LOW PRIORITY';
 
   const score = normalizePriorityScore(article.priorityScore);
   const lines: string[] = [
@@ -560,20 +526,34 @@ export function promoteScrapedItemToArticle(item: ScrapedFeedItem): NewsArticle 
     item.sourceKind === 'government' || item.sourceKind === 'facebook_official'
       ? 'Egypt Policy'
       : 'Diplomacy';
-  const score = computePriorityScore({
+  const cleanDesc = item.description.trim() || item.title;
+  const evaluated = evaluateArticlePriority({
     sourceKinds: [item.sourceKind],
     referenceCount: 1,
+    eventTimeIso: item.publishedAt,
     publishedAtIso: item.publishedAt,
+    collectedAtIso: nowIso,
+    updatedAtIso: item.publishedAt,
     nowIso,
     category,
     headline: item.title,
+    summary: cleanDesc,
   });
 
-  const cleanDesc = item.description.trim() || item.title;
   const sourceLabel =
     item.publisherName && item.publisherName !== 'Facebook'
       ? item.publisherName
       : item.sourceName;
+
+  const cleanRefs = sanitizeReferences([
+    {
+      title: item.title,
+      sourceName: sourceLabel,
+      url: item.url,
+      kind: item.sourceKind,
+      publishedAt: item.publishedAt,
+    },
+  ]);
 
   return {
     id: `promoted-${item.id}`,
@@ -588,20 +568,33 @@ export function promoteScrapedItemToArticle(item: ScrapedFeedItem): NewsArticle 
       item.sourceKind === 'government' || item.sourceKind === 'facebook_official'
         ? 'Egypt'
         : 'Middle East',
-    publishedAt: item.publishedAt,
-    collectedAt: nowIso,
-    priorityScore: score,
-    priorityTier: classifyPriorityTier(score),
-    priorityReason: `Selected directly from ${item.sourceName} scraped feed`,
-    references: sanitizeReferences([
+    eventTime: evaluated.eventTime,
+    publishedAt: evaluated.publishedAt,
+    collectedAt: evaluated.collectedAt,
+    updatedAt: evaluated.updatedAt,
+    priorityScore: evaluated.priorityScore,
+    priorityTier: evaluated.priorityTier,
+    eventLifecycle: evaluated.eventLifecycle,
+    isExceptionalEvent: evaluated.isExceptionalEvent,
+    priorityReason: `${evaluated.reasonTag} · ${item.sourceName}`,
+    developments: [
       {
-        title: item.title,
+        id: `dev-promoted-${item.id}`,
+        headlineEn: item.title,
+        headlineAr: item.title,
+        summaryEn: cleanDesc,
+        summaryAr: cleanDesc,
+        eventTime: evaluated.eventTime,
+        publishedAt: evaluated.publishedAt,
+        discoveredAt: evaluated.collectedAt,
         sourceName: sourceLabel,
-        url: item.url,
-        kind: item.sourceKind,
-        publishedAt: item.publishedAt,
+        sourceUrl: cleanRefs[0]?.url || item.url,
+        isNewDevelopment: true,
+        priorityScoreAtTime: evaluated.priorityScore,
+        priorityTierAtTime: evaluated.priorityTier,
       },
-    ]),
+    ],
+    references: cleanRefs,
     ...(item.imageUrl && isSafeHttpUrl(item.imageUrl) ? { imageUrl: item.imageUrl } : {}),
     workflowStatus: 'drafted',
   };

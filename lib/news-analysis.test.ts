@@ -62,6 +62,8 @@ const SAMPLE_QUEUE: NewsArticle[] = [
     headlineAr: 'افتتاح ورشة عمل إقليمية لتحلية مياه الزراعة في عمان',
     summaryEn: 'Technical delegates reviewed solar desalination pilots.',
     summaryAr: 'ناقش خبراء مشروعات تحلية المياه بالطاقة الشمسية.',
+    keyPointsEn: ['Solar desalination pilot'],
+    keyPointsAr: ['مشروع تحلية المياه بالطاقة الشمسية'],
     category: 'Energy',
     regionTag: 'Jordan · Levant',
     publishedAt: '2026-12-15T07:00:00.000Z',

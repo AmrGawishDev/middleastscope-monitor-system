@@ -18,6 +18,10 @@ import {
   sortStoriesByPriority,
 } from '@/lib/news-engine';
 import {
+  mergeAndReassessStoryQueue,
+  reassessQueuePriorities,
+} from '@/lib/news-prioritization';
+import {
   createQueueItemInCloud,
   deleteMonitoredSourceFromCloud,
   loadWorkspaceFromCloud,
@@ -29,6 +33,7 @@ import {
 import { sanitizeFirestoreId } from '@/lib/firebase';
 import { findRelatedQueueStories } from '@/lib/news-analysis';
 import type {
+  EventLifecycle,
   LanguageMode,
   NewsAnalysis,
   NewsArticle,
@@ -75,6 +80,7 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
   const [hydrated, setHydrated] = useState(false);
 
   const [isSweeping, setIsSweeping] = useState(false);
+  const [isTestingSources, setIsTestingSources] = useState(false);
   const [sweepError, setSweepError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
@@ -170,7 +176,7 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
             sources: targetSources,
             focusTopic,
           }),
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(90_000),
         });
 
         const rawText = await res.text();
@@ -203,35 +209,59 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
             : new Date().toISOString();
         const rawItemsFetched: number =
           typeof data.rawItemsFetched === 'number' ? data.rawItemsFetched : 0;
+        const relevantItemsCount: number =
+          typeof data.relevantItemsCount === 'number' ? data.relevantItemsCount : rawItemsFetched;
+        const excludedItemsCount: number =
+          typeof data.excludedItemsCount === 'number' ? data.excludedItemsCount : 0;
         const sourcesScanned: number =
           typeof data.sourcesScanned === 'number'
             ? data.sourcesScanned
             : targetSources.filter((s) => s.enabled).length;
+        const sourcesFailed: number =
+          typeof data.sourcesFailed === 'number'
+            ? data.sourcesFailed
+            : reports.filter((r) => r.method === 'failed').length;
+        const serverWarning: string | null =
+          typeof data.warning === 'string' && data.warning.trim() ? data.warning.trim() : null;
 
+        let cloudSaveFailures = 0;
         if (collected.length > 0) {
           const normalizedCollected = collected.map((c) => ({
             ...c,
             id: sanitizeFirestoreId(c.id),
           }));
           setArticles((prev) => {
-            const seenHeadlines = new Set(
-              normalizedCollected.map((c) => c.headlineEn.toLowerCase())
-            );
-            const retained = prev.filter(
-              (old) => !seenHeadlines.has(old.headlineEn.toLowerCase())
-            );
-            return sortStoriesByPriority([...normalizedCollected, ...retained]).slice(0, 30);
+            const merged = mergeAndReassessStoryQueue(normalizedCollected, prev, ranAt);
+            return sortStoriesByPriority(merged).slice(0, 30);
           });
           setSelectedInstagramArticleId((prev) => prev || normalizedCollected[0].id);
 
-          // Persist newly discovered stories to Firestore (capped per sweep for quota efficiency)
-          for (const item of normalizedCollected.slice(0, 8)) {
-            if (!cloudArticleIdsRef.current.has(item.id)) {
-              cloudArticleIdsRef.current.add(item.id);
-              void createQueueItemInCloud(item, managerUid).catch(() => {});
+          // Persist newly discovered stories to Firestore and verify write results
+          const saveTasks = normalizedCollected.slice(0, 12).map(async (item) => {
+            if (cloudArticleIdsRef.current.has(item.id)) return true;
+            cloudArticleIdsRef.current.add(item.id);
+            try {
+              await createQueueItemInCloud(item, managerUid);
+              return true;
+            } catch {
+              cloudArticleIdsRef.current.delete(item.id);
+              return false;
             }
-          }
+          });
+          const saveResults = await Promise.all(saveTasks);
+          cloudSaveFailures = saveResults.filter((ok) => !ok).length;
         }
+
+        const sweepStatus: SweepRecord['status'] =
+          sourcesFailed > 0 && sourcesFailed >= sourcesScanned
+            ? 'error'
+            : sourcesFailed > 0 || Boolean(serverWarning)
+              ? 'partial'
+              : 'completed';
+
+        const sweepNote = serverWarning
+          ? `${serverWarning} (${relevantItemsCount} relevant, ${excludedItemsCount} excluded)`
+          : `Scraped ${rawItemsFetched} items across ${sourcesScanned} sources (${relevantItemsCount} relevant, ${excludedItemsCount} excluded) → ${collected.length} prioritized stories.`;
 
         setSourceReports(reports);
         setLastSweepIso(ranAt);
@@ -241,16 +271,30 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
             timestamp: ranAt,
             trigger,
             sourcesScanned,
+            sourcesFailed,
             storiesFound: collected.length,
             rawItemsFetched,
-            status: 'completed',
-            note: `Scraped ${rawItemsFetched} live items across ${sourcesScanned} sources and ranked ${collected.length} stories.`,
+            relevantItemsCount,
+            excludedItemsCount,
+            status: sweepStatus,
+            note: sweepNote,
           },
           ...prev.slice(0, 14),
         ]);
 
+        if (serverWarning) {
+          setSweepError(serverWarning);
+        }
+
+        const saveNote =
+          cloudSaveFailures > 0
+            ? ` (${cloudSaveFailures} cloud sync writes pending local cache)`
+            : '';
+
         showNotice(
-          `Live sweep complete: ${rawItemsFetched} items scraped across ${sourcesScanned} pages → ${collected.length} prioritized stories.`
+          sourcesFailed > 0
+            ? `Sweep finished with ${sourcesFailed} source error${sourcesFailed === 1 ? '' : 's'}: ${relevantItemsCount} relevant items → ${collected.length} stories.${saveNote}`
+            : `Live sweep complete: ${rawItemsFetched} scraped (${relevantItemsCount} relevant, ${excludedItemsCount} filtered out) across ${sourcesScanned} sources → ${collected.length} stories.${saveNote}`
         );
 
         if (
@@ -259,18 +303,23 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
           telegramServerStatus.configured &&
           collected.length > 0
         ) {
-          const digestText = formatTelegramDigest(
-            collected,
-            telegramPrefs.language,
-            telegramPrefs.digestCount,
-            telegramPrefs.includeReferences
+          const breakingOnly = collected.filter(
+            (a) => a.priorityTier === 'urgent' && !a.isDuplicateCoverage
           );
-          await dispatchTelegramText(digestText);
+          if (breakingOnly.length > 0) {
+            const digestText = formatTelegramDigest(
+              breakingOnly,
+              telegramPrefs.language,
+              telegramPrefs.digestCount,
+              telegramPrefs.includeReferences
+            );
+            await dispatchTelegramText(digestText);
+          }
         }
       } catch (err: unknown) {
         const message =
           err instanceof DOMException && err.name === 'TimeoutError'
-            ? 'Live sweep timed out after 45 seconds. Please retry.'
+            ? 'Live sweep timed out after 90 seconds. Please retry.'
             : err instanceof Error
               ? err.message
               : 'Unable to complete live Middle East news sweep.';
@@ -303,8 +352,24 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
       let resolvedSources = DEFAULT_SOURCES;
       let hasAnyArticles = false;
 
-      // Load local ephemeral sweep history & raw scraped feed reports
+      // Load local cache for history, scraped reports, analyses, and resilient fallback for sources/articles
+      let localCachedSources: NewsSource[] = [];
+      let localCachedArticles: NewsArticle[] = [];
       try {
+        const savedSources = window.localStorage.getItem(STORAGE_KEYS.sources);
+        if (savedSources) {
+          const parsed = JSON.parse(savedSources);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            localCachedSources = parsed as NewsSource[];
+          }
+        }
+        const savedArticles = window.localStorage.getItem(STORAGE_KEYS.articles);
+        if (savedArticles) {
+          const parsed = JSON.parse(savedArticles);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            localCachedArticles = parsed as NewsArticle[];
+          }
+        }
         const savedHistory = window.localStorage.getItem(STORAGE_KEYS.history);
         if (savedHistory) {
           const parsed = JSON.parse(savedHistory);
@@ -361,12 +426,43 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
 
         if (cloud.articles.length > 0) {
           hasAnyArticles = true;
-          const sorted = sortStoriesByPriority(cloud.articles);
-          setArticles(sorted);
-          setSelectedInstagramArticleId(sorted[0].id);
+          const localById = new Map(localCachedArticles.map((item) => [item.id, item]));
+          const enriched = cloud.articles.map((art) => {
+            const local = localById.get(art.id);
+            if (!local) return art;
+            return {
+              ...art,
+              eventTime: local.eventTime || art.eventTime || art.publishedAt,
+              updatedAt: local.updatedAt || art.updatedAt || art.publishedAt,
+              eventLifecycle: local.eventLifecycle ?? art.eventLifecycle,
+              isExceptionalEvent: local.isExceptionalEvent ?? art.isExceptionalEvent,
+              isDuplicateCoverage: local.isDuplicateCoverage ?? art.isDuplicateCoverage,
+              developments: local.developments ?? art.developments,
+              priorityReason: local.priorityReason || art.priorityReason,
+            };
+          });
+          const reassessed = sortStoriesByPriority(reassessQueuePriorities(enriched));
+          setArticles(reassessed);
+          setSelectedInstagramArticleId(reassessed[0].id);
+        } else if (localCachedArticles.length > 0) {
+          hasAnyArticles = true;
+          const reassessed = sortStoriesByPriority(reassessQueuePriorities(localCachedArticles));
+          setArticles(reassessed);
+          setSelectedInstagramArticleId(reassessed[0].id);
         }
       } catch {
-        // ErrorBoundary or local fallback handles cloud error
+        if (!cancelled) {
+          if (localCachedSources.length > 0) {
+            resolvedSources = localCachedSources;
+            setSources(localCachedSources);
+          }
+          if (localCachedArticles.length > 0) {
+            hasAnyArticles = true;
+            const sorted = sortStoriesByPriority(localCachedArticles);
+            setArticles(sorted);
+            setSelectedInstagramArticleId(sorted[0].id);
+          }
+        }
       } finally {
         if (!cancelled) setHydrated(true);
       }
@@ -453,6 +549,20 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
   useEffect(() => {
     if (!hydrated) return;
     try {
+      window.localStorage.setItem(STORAGE_KEYS.sources, JSON.stringify(sources));
+    } catch {}
+  }, [sources, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.articles, JSON.stringify(articles.slice(0, 30)));
+    } catch {}
+  }, [articles, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
       window.localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(sweepHistory));
     } catch {}
   }, [sweepHistory, hydrated]);
@@ -487,6 +597,61 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
     },
     [executeLiveSweep, sources]
   );
+
+  const handleTestAllSources = useCallback(async () => {
+    if (isTestingSources || sources.length === 0) return;
+    setIsTestingSources(true);
+    setSweepError(null);
+    try {
+      const res = await authFetch('/api/news/test-sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sources }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          typeof data?.error === 'string' ? data.error : 'Source diagnostic test failed.'
+        );
+      }
+
+      const reports: SourceFetchReport[] = Array.isArray(data.reports)
+        ? (data.reports as SourceFetchReport[])
+        : [];
+      const succeeded = typeof data.sourcesSucceeded === 'number' ? data.sourcesSucceeded : 0;
+      const failed = typeof data.sourcesFailed === 'number' ? data.sourcesFailed : 0;
+      const attempted = typeof data.sourcesAttempted === 'number' ? data.sourcesAttempted : 0;
+      const rawFetched = typeof data.rawItemsFetched === 'number' ? data.rawItemsFetched : 0;
+      const relevant = typeof data.relevantItemsCount === 'number' ? data.relevantItemsCount : 0;
+
+      setSourceReports(reports);
+      if (failed > 0) {
+        const failedNames = reports
+          .filter((r) => r.method === 'failed')
+          .map((r) => r.sourceName)
+          .join(', ');
+        setSweepError(
+          `${failed} of ${attempted} active sources failed scraping: ${failedNames}. Check each source card below or copy the diagnostic report.`
+        );
+      }
+      showNotice(
+        failed > 0
+          ? `Tested ${attempted} sources: ${succeeded} working, ${failed} failed (${rawFetched} raw items, ${relevant} relevant).`
+          : `All ${succeeded} active sources passed live scraping (${rawFetched} raw items, ${relevant} Middle East relevant).`
+      );
+    } catch (err: unknown) {
+      const message =
+        err instanceof DOMException && err.name === 'TimeoutError'
+          ? 'Source test timed out after 60 seconds. Please retry.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to test monitored sources.';
+      setSweepError(message);
+    } finally {
+      setIsTestingSources(false);
+    }
+  }, [authFetch, isTestingSources, showNotice, sources]);
 
   const nextSweepTs =
     nowMs !== null ? getNextSweepTimestamp(lastSweepIso, cadence, nowMs) : null;
@@ -643,10 +808,17 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
       id: sanitizeFirestoreId(source.id),
     };
     setSources((prev) => [safeSource, ...prev]);
-    void saveMonitoredSourceToCloud(safeSource, managerUid).catch(() => {});
-    showNotice(
-      `Added ${safeSource.name} to monitored sources and synced to cloud. Click Run News Sweep to scrape its live items.`
-    );
+    void saveMonitoredSourceToCloud(safeSource, managerUid)
+      .then(() => {
+        showNotice(
+          `Added ${safeSource.name} to monitored sources and saved to cloud. Click Run News Sweep to scrape its live items.`
+        );
+      })
+      .catch(() => {
+        showNotice(
+          `Added ${safeSource.name} locally (cloud sync failed — verify permissions or retry).`
+        );
+      });
   };
 
   const handleToggleSource = (id: string) => {
@@ -684,6 +856,40 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
       void updateQueueItemStatusInCloud(safeId, nextStatus, managerUid, true).catch(() => {});
     }
   };
+
+  // Dynamic priority reassessment every 5 minutes so breaking stories decay accurately over time
+  useEffect(() => {
+    if (!hydrated) return;
+    const interval = window.setInterval(() => {
+      setArticles((prev) =>
+        prev.length > 0 ? sortStoriesByPriority(reassessQueuePriorities(prev)) : prev
+      );
+    }, 5 * 60_000);
+    return () => window.clearInterval(interval);
+  }, [hydrated]);
+
+  const handleReassessPriorities = useCallback(() => {
+    setArticles((prev) => sortStoriesByPriority(reassessQueuePriorities(prev)));
+    showNotice('Reassessed queue priorities against current event timelines and time-sensitivity windows.');
+  }, [showNotice]);
+
+  const handleUpdateEventLifecycle = useCallback(
+    (articleId: string, lifecycle: EventLifecycle) => {
+      setArticles((prev) =>
+        sortStoriesByPriority(
+          reassessQueuePriorities(
+            prev.map((a) => (a.id === articleId ? { ...a, eventLifecycle: lifecycle } : a))
+          )
+        )
+      );
+      showNotice(
+        lifecycle === 'resolved'
+          ? 'Marked event resolved and dynamically reassessed priority.'
+          : `Updated event status to ${lifecycle} and reassessed priority.`
+      );
+    },
+    [showNotice]
+  );
 
   const activeQueueCount = articles.filter((a) => {
     const st = a.workflowStatus ?? 'new';
@@ -779,6 +985,8 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
                   analyzingKey={analyzingKey}
                   analysisError={analysisError}
                   onAnalyzeArticle={handleAnalyzeArticle}
+                  onReassessPriorities={handleReassessPriorities}
+                  onUpdateEventLifecycle={handleUpdateEventLifecycle}
                 />
               )}
 
@@ -827,7 +1035,9 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
                   lastSweepIso={lastSweepIso}
                   sweepHistory={sweepHistory}
                   isSweeping={isSweeping}
+                  isTestingSources={isTestingSources}
                   onRunSweep={(topic) => handleRunSweep(topic, 'manual')}
+                  onTestAllSources={handleTestAllSources}
                   cronUrl={telegramServerStatus.cronUrl}
                   currentUid={managerUid}
                   currentEmail={managerEmail}

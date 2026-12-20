@@ -13,29 +13,49 @@ async function handleScheduledSweep(req: NextRequest) {
   }
 
   try {
-    const result = await collectLiveMiddleEastNews(DEFAULT_SOURCES);
+    let targetSources = DEFAULT_SOURCES;
+    if (req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      if (Array.isArray(body?.sources) && body.sources.length > 0) {
+        targetSources = body.sources;
+      }
+    }
+
+    const result = await collectLiveMiddleEastNews(targetSources);
 
     let telegramDelivered = false;
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
     const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
     if (token && chatId && result.articles.length > 0) {
-      const digest = formatTelegramDigest(result.articles, 'ar', 3, true);
-      const tgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: digest,
-          disable_web_page_preview: false,
-        }),
-      });
-      telegramDelivered = tgRes.ok;
+      const breakingStories = result.articles.filter(
+        (a) => a.priorityTier === 'urgent' && !a.isDuplicateCoverage
+      );
+      if (breakingStories.length > 0) {
+        const digest = formatTelegramDigest(breakingStories, 'ar', 3, true);
+        const tgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: digest,
+            disable_web_page_preview: false,
+          }),
+        });
+        telegramDelivered = tgRes.ok;
+      }
     }
 
     return NextResponse.json({
-      ok: true,
+      ok: result.sourcesFailed < result.sourcesScanned,
       rawItemsFetched: result.rawItemsFetched,
+      relevantItemsCount: result.relevantItemsCount,
+      excludedItemsCount: result.excludedItemsCount,
       collectedCount: result.articles.length,
+      sourcesScanned: result.sourcesScanned,
+      sourcesSucceeded: result.sourcesSucceeded,
+      sourcesFailed: result.sourcesFailed,
+      failedSources: result.failedSources,
+      warning: result.warning,
       telegramDelivered,
       ranAt: result.collectedAt,
     });

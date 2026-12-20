@@ -18,9 +18,14 @@ export async function GET(req: NextRequest) {
       articles: [],
       reports: [],
       rawItemsFetched: 0,
+      relevantItemsCount: 0,
+      excludedItemsCount: 0,
       groundingCount: 0,
       collectedAt: null,
       sourcesScanned: 0,
+      sourcesSucceeded: 0,
+      sourcesFailed: 0,
+      failedSources: [],
     });
   }
 

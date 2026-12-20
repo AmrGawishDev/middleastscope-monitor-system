@@ -2,8 +2,11 @@
 
 import { useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Plus,
@@ -40,7 +43,9 @@ interface SourcesScheduleViewProps {
   lastSweepIso: string | null;
   sweepHistory: SweepRecord[];
   isSweeping: boolean;
+  isTestingSources?: boolean;
   onRunSweep: (focusTopic?: string) => void;
+  onTestAllSources?: () => void;
   cronUrl: string;
   currentUid: string;
   currentEmail: string;
@@ -84,7 +89,9 @@ export default function SourcesScheduleView({
   lastSweepIso,
   sweepHistory,
   isSweeping,
+  isTestingSources = false,
   onRunSweep,
+  onTestAllSources,
   cronUrl,
   currentUid,
   currentEmail,
@@ -97,6 +104,7 @@ export default function SourcesScheduleView({
   const [formError, setFormError] = useState<string | null>(null);
   const [focusTopic, setFocusTopic] = useState('');
   const [copiedCron, setCopiedCron] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
 
   const handleSubmitSource = (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +161,39 @@ export default function SourcesScheduleView({
       // Ignore if clipboard blocked
     }
   };
+
+  const handleCopyDiagnosticsReport = async () => {
+    const lines = sources.map((src) => {
+      const rep = sourceReports.find((r) => r.sourceId === src.id);
+      if (!src.enabled) {
+        return `[PAUSED] ${src.name} (${src.url})`;
+      }
+      if (!rep) {
+        return `[UNTESTED] ${src.name} (${src.url})`;
+      }
+      if (rep.method === 'failed') {
+        return `[FAILED] ${src.name} (${src.url}) — ${rep.error || rep.note}`;
+      }
+      return `[OK] ${src.name} (${src.url}) — ${rep.itemsFetched} raw / ${rep.relevantCount ?? 0} relevant (${rep.method})`;
+    });
+    const text = `Middle East Scope | MES Source Scrape Report (${new Date().toISOString()})\n${lines.join('\n')}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedReport(true);
+      onNotify('Copied full source scrape diagnostic report to clipboard.');
+      setTimeout(() => setCopiedReport(false), 2200);
+    } catch {
+      onNotify('Unable to copy automatically — please allow clipboard access.');
+    }
+  };
+
+  const testedReports = sources
+    .map((src) => sourceReports.find((r) => r.sourceId === src.id))
+    .filter((r): r is SourceFetchReport => Boolean(r));
+  const okReportsCount = testedReports.filter(
+    (r) => r.method !== 'failed' && r.method !== 'skipped'
+  ).length;
+  const failedReportsCount = testedReports.filter((r) => r.method === 'failed').length;
 
   return (
     <div className="space-y-8">
@@ -370,6 +411,65 @@ export default function SourcesScheduleView({
 
         {/* Active Sources Table/List */}
         <div className="lg:col-span-8">
+          <div className="mb-3 bg-white border border-stone-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-semibold text-[#181614]">
+                Live Scraper Health Check
+              </span>
+              {testedReports.length > 0 ? (
+                <>
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {okReportsCount} working
+                  </span>
+                  {failedReportsCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-red-700 font-medium">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {failedReportsCount} failed
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-stone-500">
+                  Test every source in your database in ~4 seconds (no AI quota used).
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {onTestAllSources && (
+                <button
+                  type="button"
+                  onClick={onTestAllSources}
+                  disabled={isTestingSources || isSweeping || sources.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#181614] text-[#FAF8F4] hover:bg-stone-800 disabled:opacity-60 rounded-sm transition-colors cursor-pointer"
+                >
+                  <Activity className={`w-3.5 h-3.5 ${isTestingSources ? 'animate-pulse' : ''}`} />
+                  <span>{isTestingSources ? 'Testing all sources...' : 'Test All Sources'}</span>
+                </button>
+              )}
+              {testedReports.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyDiagnosticsReport}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-stone-200 text-[#181614] hover:bg-stone-100 rounded-sm transition-colors cursor-pointer"
+                >
+                  {copiedReport ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Report Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Report</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="bg-white border border-stone-200 divide-y divide-stone-200">
             {sources.map((src) => {
               const report = sourceReports.find((r) => r.sourceId === src.id);
@@ -412,8 +512,19 @@ export default function SourcesScheduleView({
                     )}
 
                     {report && (
-                      <p className="mt-1.5 text-xs text-stone-500">
-                        Last sweep: <span className="text-[#181614]">{report.note}</span>
+                      <p
+                        className={`mt-1.5 text-xs ${
+                          report.method === 'failed' ? 'text-red-700 font-medium' : 'text-stone-500'
+                        }`}
+                      >
+                        Last sweep:{' '}
+                        <span
+                          className={
+                            report.method === 'failed' ? 'text-red-700' : 'text-[#181614]'
+                          }
+                        >
+                          {report.method === 'failed' && report.error ? report.error : report.note}
+                        </span>
                       </p>
                     )}
                   </div>

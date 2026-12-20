@@ -42,6 +42,19 @@ export interface SourceReference {
   publishedAt?: string;
 }
 
+export type RelevanceScope =
+  | 'direct_middle_east'
+  | 'indirect_global_impact'
+  | 'excluded';
+
+export interface RelevanceAssessment {
+  relevant: boolean;
+  scope: RelevanceScope;
+  reason: string;
+  matchedTopics: string[];
+  matchedRegions: string[];
+}
+
 export interface ScrapedFeedItem {
   id: string;
   title: string;
@@ -53,6 +66,25 @@ export interface ScrapedFeedItem {
   publisherName: string;
   sourceKind: SourceKind;
   imageUrl?: string;
+  relevance?: RelevanceAssessment;
+}
+
+export type EventLifecycle = 'breaking' | 'ongoing' | 'developing' | 'resolved' | 'outdated';
+
+export interface StoryDevelopment {
+  id: string;
+  headlineEn: string;
+  headlineAr: string;
+  summaryEn: string;
+  summaryAr: string;
+  eventTime: string;
+  publishedAt: string;
+  discoveredAt: string;
+  sourceName: string;
+  sourceUrl: string;
+  isNewDevelopment: boolean;
+  priorityScoreAtTime?: number;
+  priorityTierAtTime?: PriorityTier;
 }
 
 export interface NewsArticle {
@@ -65,16 +97,28 @@ export interface NewsArticle {
   keyPointsAr: string[];
   category: NewsCategory;
   regionTag: string;
+  /** Event Time: actual time when the event occurred */
+  eventTime?: string;
+  /** Publication Time: time when first published by its original source */
   publishedAt: string;
+  /** Discovery Time: time when the system first discovered and collected the news */
   collectedAt: string;
+  /** Update Time: time when the latest significant development or update occurred */
+  updatedAt?: string;
   priorityScore: number;
   priorityTier: PriorityTier;
   priorityReason: string;
+  eventLifecycle?: EventLifecycle;
+  isExceptionalEvent?: boolean;
+  isDuplicateCoverage?: boolean;
+  parentStoryId?: string;
+  developments?: StoryDevelopment[];
   references: SourceReference[];
   imageUrl?: string;
   workflowStatus?: WorkflowStatus;
   telegramSentAt?: string;
   instagramDrafted?: boolean;
+  relevanceScope?: Exclude<RelevanceScope, 'excluded'>;
 }
 
 export type InstagramFormat = 'carousel' | 'single';
@@ -103,12 +147,31 @@ export interface InstagramProject {
   hashtags: string[];
 }
 
+export interface SourceScrapeAttempt {
+  label: string;
+  url: string;
+  ok: boolean;
+  status?: number;
+  itemsFound: number;
+  error?: string;
+}
+
 export interface SourceFetchReport {
   sourceId: string;
   sourceName: string;
   sourceUrl: string;
-  method: 'direct_rss' | 'news_index_rss' | 'official_search_index' | 'failed';
+  method:
+    | 'direct_rss'
+    | 'news_index_rss'
+    | 'official_search_index'
+    | 'html_extracted'
+    | 'skipped'
+    | 'failed';
   itemsFetched: number;
+  relevantCount?: number;
+  excludedCount?: number;
+  error?: string;
+  attempts?: SourceScrapeAttempt[];
   note: string;
   scrapedAt: string;
   items: ScrapedFeedItem[];
@@ -119,8 +182,11 @@ export interface SweepRecord {
   timestamp: string;
   trigger: 'manual' | 'scheduled' | 'telegram';
   sourcesScanned: number;
+  sourcesFailed?: number;
   storiesFound: number;
   rawItemsFetched?: number;
+  relevantItemsCount?: number;
+  excludedItemsCount?: number;
   status: 'completed' | 'partial' | 'error';
   note: string;
 }
