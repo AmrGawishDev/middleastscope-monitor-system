@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   try {
     const upstream = await fetch(targetUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; MashreqDeskImageProxy/1.0)',
+        'User-Agent': 'Mozilla/5.0 (compatible; MiddleEastScopeImageProxy/1.0)',
         Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
       },
       redirect: 'follow',

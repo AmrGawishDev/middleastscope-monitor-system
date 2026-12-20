@@ -28,6 +28,7 @@ import {
   buildDefaultCarouselSlides,
   buildDefaultInstagramCaption,
   isSafeHttpUrl,
+  normalizePriorityScore,
   normalizeSourceUrl,
 } from '@/lib/news-engine';
 import { renderInstagramSlideToCanvas } from '@/lib/canvas-renderer';
@@ -68,7 +69,7 @@ export default function InstagramStudioView({
   const [aspect, setAspect] = useState<InstagramAspect>('portrait');
   const [theme, setTheme] = useState<InstagramTheme>('broadsheet-ink');
   const [language, setLanguage] = useState<LanguageMode>(defaultLanguage);
-  const [pageHandle, setPageHandle] = useState('@mashreq.desk');
+  const [pageHandle, setPageHandle] = useState('@mes.news');
   const [backgroundImage, setBackgroundImage] = useState<string>(
     activeArticle?.imageUrl || ''
   );
@@ -234,7 +235,7 @@ export default function InstagramStudioView({
     const canvas = canvasRef.current;
     if (!canvas || !activeArticle) return;
     const link = document.createElement('a');
-    link.download = `mashreq-${activeArticle.id.slice(0, 18)}-slide-${activeSlideIndex + 1}.png`;
+    link.download = `mes-${activeArticle.id.slice(0, 18)}-slide-${activeSlideIndex + 1}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
     onMarkDrafted(activeArticle.id);
@@ -258,7 +259,7 @@ export default function InstagramStudioView({
           getAuthToken,
         });
         const link = document.createElement('a');
-        link.download = `mashreq-${activeArticle.id.slice(0, 18)}-slide-${i + 1}-of-${slides.length}.png`;
+        link.download = `mes-${activeArticle.id.slice(0, 18)}-slide-${i + 1}-of-${slides.length}.png`;
         link.href = offscreen.toDataURL('image/png');
         link.click();
         await new Promise((r) => setTimeout(r, 180));
@@ -320,7 +321,8 @@ export default function InstagramStudioView({
             >
               {articles.map((art) => (
                 <option key={art.id} value={art.id}>
-                  [{art.priorityScore}] {language === 'ar' ? art.headlineAr : art.headlineEn}
+                  [{normalizePriorityScore(art.priorityScore)}/10]{' '}
+                  {language === 'ar' ? art.headlineAr : art.headlineEn}
                 </option>
               ))}
             </select>

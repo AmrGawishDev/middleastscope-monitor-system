@@ -3,7 +3,11 @@
 import { useState } from 'react';
 import { Check, Copy, Send } from 'lucide-react';
 import type { LanguageMode, NewsArticle, TelegramPreferences } from '@/lib/types';
-import { formatTelegramDigest, formatTelegramMessage } from '@/lib/news-engine';
+import {
+  formatTelegramDigest,
+  formatTelegramMessage,
+  normalizePriorityScore,
+} from '@/lib/news-engine';
 
 interface TelegramBotViewProps {
   articles: NewsArticle[];
@@ -177,7 +181,7 @@ export default function TelegramBotView({
               </label>
 
               <label className="flex items-center justify-between gap-3 text-sm text-[#181614] cursor-pointer">
-                <span>Auto-dispatch digest after scheduled 6h / 12h / 24h sweeps</span>
+                <span>Auto-dispatch digest after scheduled 1h / 6h / 12h / 24h sweeps</span>
                 <input
                   type="checkbox"
                   checked={preferences.autoPushUrgent}
@@ -301,7 +305,8 @@ export default function TelegramBotView({
               >
                 {articles.map((art) => (
                   <option key={art.id} value={art.id}>
-                    [{art.priorityScore}] {preferences.language === 'ar' ? art.headlineAr : art.headlineEn}
+                    [{normalizePriorityScore(art.priorityScore)}/10]{' '}
+                    {preferences.language === 'ar' ? art.headlineAr : art.headlineEn}
                   </option>
                 ))}
               </select>

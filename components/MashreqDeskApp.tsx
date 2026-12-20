@@ -27,8 +27,10 @@ import {
   updateQueueItemStatusInCloud,
 } from '@/lib/firestore-sync';
 import { sanitizeFirestoreId } from '@/lib/firebase';
+import { findRelatedQueueStories } from '@/lib/news-analysis';
 import type {
   LanguageMode,
+  NewsAnalysis,
   NewsArticle,
   NewsSource,
   ScheduleCadence,
@@ -48,6 +50,7 @@ const STORAGE_KEYS = {
   history: 'mashreq_desk_live_history_v3',
   reports: 'mashreq_desk_source_reports_v3',
   telegramPrefs: 'mashreq_desk_telegram_prefs_v3',
+  analyses: 'mes_news_analyses_v1',
 };
 
 interface MashreqDeskAppProps {
@@ -64,7 +67,7 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
   const [sources, setSources] = useState<NewsSource[]>(DEFAULT_SOURCES);
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [selectedInstagramArticleId, setSelectedInstagramArticleId] = useState<string>('');
-  const [cadence, setCadence] = useState<ScheduleCadence>(6);
+  const [cadence, setCadence] = useState<ScheduleCadence>(1);
   const [lastSweepIso, setLastSweepIso] = useState<string | null>(null);
   const [sweepHistory, setSweepHistory] = useState<SweepRecord[]>([]);
   const [sourceReports, setSourceReports] = useState<SourceFetchReport[]>([]);
@@ -89,6 +92,9 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
     message: string;
   } | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [analysesByKey, setAnalysesByKey] = useState<Record<string, NewsAnalysis>>({});
+  const [analyzingKey, setAnalyzingKey] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   const sweepingRef = useRef(false);
   const autoSweepTriggeredRef = useRef(false);
@@ -309,6 +315,13 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
           const parsed = JSON.parse(savedReports);
           if (Array.isArray(parsed)) setSourceReports(parsed);
         }
+        const savedAnalyses = window.localStorage.getItem(STORAGE_KEYS.analyses);
+        if (savedAnalyses) {
+          const parsed = JSON.parse(savedAnalyses);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            setAnalysesByKey(parsed as Record<string, NewsAnalysis>);
+          }
+        }
       } catch {
         // Ignore storage errors
       }
@@ -452,6 +465,14 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
   }, [sourceReports, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const entries = Object.entries(analysesByKey).slice(-25);
+      window.localStorage.setItem(STORAGE_KEYS.analyses, JSON.stringify(Object.fromEntries(entries)));
+    } catch {}
+  }, [analysesByKey, hydrated]);
+
+  useEffect(() => {
     authFetch('/api/telegram/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -548,6 +569,62 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
       setSendingTelegramId(null);
     }
   };
+
+  const handleAnalyzeArticle = useCallback(
+    async (article: NewsArticle, forceRefresh: boolean = false) => {
+      const key = `${article.id}:${language}`;
+      if (!forceRefresh && analysesByKey[key]) {
+        return;
+      }
+      setAnalyzingKey(key);
+      setAnalysisError(null);
+      try {
+        const related = findRelatedQueueStories(article, articles, 5).map((r) => ({
+          id: r.id,
+          headlineEn: r.headlineEn,
+          headlineAr: r.headlineAr,
+          summaryEn: r.summaryEn,
+          summaryAr: r.summaryAr,
+          publishedAt: r.publishedAt,
+          sourceName: r.references[0]?.sourceName || 'Queue',
+        }));
+
+        const res = await authFetch('/api/news/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            article,
+            language,
+            relatedArticles: related,
+          }),
+          signal: AbortSignal.timeout(40_000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.analysis) {
+          throw new Error(
+            typeof data?.error === 'string'
+              ? data.error
+              : 'Unable to complete 7-point news analysis.'
+          );
+        }
+        setAnalysesByKey((prev) => ({
+          ...prev,
+          [key]: data.analysis as NewsAnalysis,
+        }));
+      } catch (err: unknown) {
+        const msg =
+          err instanceof DOMException && err.name === 'TimeoutError'
+            ? 'Analysis request timed out. Please retry.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to complete 7-point news analysis.';
+        setAnalysisError(msg);
+      } finally {
+        setAnalyzingKey((prev) => (prev === key ? null : prev));
+      }
+    },
+    [analysesByKey, articles, authFetch, language]
+  );
 
   const handleSendTelegramDigest = async (messageText: string) => {
     setIsSendingDigest(true);
@@ -698,6 +775,10 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
                   onUpdateStatus={handleUpdateStatus}
                   onInspectScrapedFeeds={() => setActiveTab('scraped')}
                   sendingTelegramId={sendingTelegramId}
+                  analysesByKey={analysesByKey}
+                  analyzingKey={analyzingKey}
+                  analysisError={analysisError}
+                  onAnalyzeArticle={handleAnalyzeArticle}
                 />
               )}
 
@@ -737,7 +818,9 @@ export default function MashreqDeskApp({ user, role, onSignOut }: MashreqDeskApp
                     showNotice(
                       next === 0
                         ? 'Scheduled sweeps paused (manual mode).'
-                        : `Automated news sweeps set to every ${next} hours.`
+                        : next === 1
+                          ? 'Automated news sweeps set to every 1 hour.'
+                          : `Automated news sweeps set to every ${next} hours.`
                     );
                   }}
                   nextSweepMsRemaining={nextSweepMsRemaining}

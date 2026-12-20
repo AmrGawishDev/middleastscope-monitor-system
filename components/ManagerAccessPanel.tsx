@@ -57,7 +57,7 @@ export default function ManagerAccessPanel({
       setManagers((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
       setEmailInput('');
       setNameInput('');
-      onNotify(`Approved ${created.email} as a Mashreq Desk manager.`);
+      onNotify(`Approved ${created.email} as a Middle East Scope | MES manager.`);
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Unable to add manager email.');
     } finally {

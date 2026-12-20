@@ -23,7 +23,12 @@ import {
   PRIMARY_ADMIN_EMAIL,
   sanitizeFirestoreId,
 } from './firebase';
-import { isSafeHttpUrl, normalizeSourceUrl } from './news-engine';
+import {
+  classifyPriorityTier,
+  isSafeHttpUrl,
+  normalizePriorityScore,
+  normalizeSourceUrl,
+} from './news-engine';
 import type {
   LanguageMode,
   NewsArticle,
@@ -206,7 +211,7 @@ function decodeReferences(entries: unknown): NewsArticle['references'] {
 
 export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> {
   let hasSettings = false;
-  let cadence: ScheduleCadence = 6;
+  let cadence: ScheduleCadence = 1;
   let language: LanguageMode = 'en';
   let lastSweepIso: string | null = null;
   let telegramPrefs: TelegramPreferences = {
@@ -214,7 +219,7 @@ export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> 
     digestCount: 3,
     includeReferences: true,
     autoPushUrgent: true,
-    channelHandle: '@mashreq_desk',
+    channelHandle: '@mes_news_official',
   };
 
   try {
@@ -222,7 +227,13 @@ export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> 
     if (settingsSnap.exists()) {
       const s = settingsSnap.data();
       hasSettings = true;
-      if (s.cadence === 0 || s.cadence === 6 || s.cadence === 12 || s.cadence === 24) {
+      if (
+        s.cadence === 0 ||
+        s.cadence === 1 ||
+        s.cadence === 6 ||
+        s.cadence === 12 ||
+        s.cadence === 24
+      ) {
         cadence = s.cadence;
       }
       if (s.language === 'en' || s.language === 'ar') {
@@ -236,7 +247,7 @@ export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> 
         digestCount: s.telegramDigestCount === 5 ? 5 : 3,
         includeReferences: s.telegramIncludeReferences !== false,
         autoPushUrgent: s.telegramAutoPushUrgent !== false,
-        channelHandle: '@mashreq_desk',
+        channelHandle: '@mes_news_official',
       };
     }
   } catch (error) {
@@ -292,10 +303,8 @@ export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> 
           kind: 'regional_press',
         });
       }
-      const priorityTier: NewsArticle['priorityTier'] =
-        data.priorityTier === 'urgent' || data.priorityTier === 'high'
-          ? data.priorityTier
-          : 'standard';
+      const normalizedScore = normalizePriorityScore(Number(data.priorityScore || 7));
+      const priorityTier: NewsArticle['priorityTier'] = classifyPriorityTier(normalizedScore);
       const primarySourceName = String(data.primarySourceName || 'Verified Source');
       return {
         id: d.id,
@@ -307,7 +316,7 @@ export async function loadWorkspaceFromCloud(): Promise<CloudWorkspaceSnapshot> 
         keyPointsAr: Array.isArray(data.keyPointsAr) ? data.keyPointsAr.map(String) : [],
         category: VALID_CATEGORIES.has(data.category) ? data.category : 'Diplomacy',
         regionTag: String(data.regionTag || 'Middle East'),
-        priorityScore: Number(data.priorityScore || 70),
+        priorityScore: normalizedScore,
         priorityTier,
         priorityReason: `Synced from cloud queue · ${primarySourceName}`,
         publishedAt: String(data.publishedAt || new Date().toISOString()),
@@ -449,11 +458,8 @@ export async function createQueueItemInCloud(article: NewsArticle, uid: string):
     keyPointsAr: (article.keyPointsAr || []).slice(0, 6).map((p) => String(p).slice(0, 500)),
     category: VALID_CATEGORIES.has(article.category) ? article.category : 'Diplomacy',
     regionTag: (article.regionTag || 'Middle East').trim().slice(0, 80),
-    priorityScore: Math.max(0, Math.min(100, Math.round(article.priorityScore || 70))),
-    priorityTier:
-      article.priorityTier === 'urgent' || article.priorityTier === 'high'
-        ? article.priorityTier
-        : 'standard',
+    priorityScore: normalizePriorityScore(article.priorityScore || 7),
+    priorityTier: classifyPriorityTier(article.priorityScore || 7),
     publishedAt: (article.publishedAt || new Date().toISOString()).slice(0, 64),
     collectedAt: (article.collectedAt || new Date().toISOString()).slice(0, 64),
     primarySourceName: (primaryRef?.sourceName || 'Verified Source').trim().slice(0, 120),

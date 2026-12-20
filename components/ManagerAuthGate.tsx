@@ -84,7 +84,9 @@ export default function ManagerAuthGate() {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
         <div className="text-center space-y-2">
-          <p className="font-serif text-xl font-semibold text-slate-900">Mashreq Desk</p>
+          <p className="font-serif text-xl font-semibold text-slate-900">
+            Middle East Scope | MES
+          </p>
           <p className="text-xs font-mono text-slate-500">Verifying manager credentials...</p>
         </div>
       </div>
@@ -102,7 +104,7 @@ export default function ManagerAuthGate() {
                 <span>Restricted Manager Console</span>
               </div>
               <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-                Mashreq Desk
+                Middle East Scope | MES
               </h1>
               <p className="text-sm text-slate-600 leading-relaxed">
                 Sign in with an approved Google account to access your Middle East news scraping
@@ -158,7 +160,7 @@ export default function ManagerAuthGate() {
             <span className="font-mono text-xs font-semibold text-slate-900">
               {user.email || 'Unknown account'}
             </span>{' '}
-            is not on the approved manager allowlist for this Mashreq Desk workspace.
+            is not on the approved manager allowlist for this Middle East Scope | MES workspace.
           </p>
 
           <p className="text-xs text-slate-500 leading-relaxed">

@@ -118,7 +118,7 @@ export async function verifyManagerRequest(req: NextRequest): Promise<ManagerAut
       return {
         ok: false,
         status: 403,
-        error: 'A verified Google email address is required to access Mashreq Desk.',
+        error: 'A verified Google email address is required to access Middle East Scope | MES.',
       };
     }
 
@@ -139,7 +139,7 @@ export async function verifyManagerRequest(req: NextRequest): Promise<ManagerAut
       return {
         ok: false,
         status: 403,
-        error: 'Your Google account is not on the approved Mashreq Desk manager list.',
+        error: 'Your Google account is not on the approved Middle East Scope | MES manager list.',
       };
     }
 

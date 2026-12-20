@@ -39,7 +39,7 @@ export default class AppErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error('Mashreq Desk ErrorBoundary:', error);
+    console.error('Middle East Scope | MES ErrorBoundary:', error);
   }
 
   render() {

@@ -134,7 +134,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.cadence is number
-        && data.cadence in [0, 6, 12, 24]
+        && data.cadence in [0, 1, 6, 12, 24]
         && data.language is string
         && data.language in ['en', 'ar']
         && data.lastSweepIso is string

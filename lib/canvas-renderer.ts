@@ -263,7 +263,7 @@ export async function renderInstagramSlideToCanvas(
   ctx.fillStyle = fgPrimary;
   ctx.font = `600 28px ${bodyFont}`;
   ctx.textAlign = isAr ? 'right' : 'left';
-  ctx.fillText(options.pageHandle || '@mashreq.desk', alignX, 62);
+  ctx.fillText(options.pageHandle || '@mes.news', alignX, 62);
 
   // Slide counter on opposite corner
   ctx.font = `500 26px ${monoFont}`;

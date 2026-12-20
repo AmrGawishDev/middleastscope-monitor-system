@@ -11,6 +11,7 @@ import {
   formatTelegramMessage,
   getNextSweepTimestamp,
   isSafeHttpUrl,
+  normalizePriorityScore,
   promoteScrapedItemToArticle,
   sanitizeReferences,
   sortStoriesByPriority,
@@ -36,7 +37,7 @@ const TEST_ARTICLES: NewsArticle[] = [
     regionTag: 'Cairo · Egypt',
     publishedAt: '2026-12-15T12:00:00.000Z',
     collectedAt: '2026-12-15T12:15:00.000Z',
-    priorityScore: 95,
+    priorityScore: 10,
     priorityTier: 'urgent',
     priorityReason: 'Official Cabinet release corroborated by Reuters Arabic',
     references: [
@@ -61,7 +62,7 @@ const TEST_ARTICLES: NewsArticle[] = [
     regionTag: 'Suez · Red Sea',
     publishedAt: '2026-12-15T10:00:00.000Z',
     collectedAt: '2026-12-15T12:15:00.000Z',
-    priorityScore: 86,
+    priorityScore: 9,
     priorityTier: 'urgent',
     priorityReason: 'Regional trade impact',
     references: [
@@ -86,7 +87,7 @@ const TEST_ARTICLES: NewsArticle[] = [
     regionTag: 'Egypt · Saudi Arabia',
     publishedAt: '2026-12-15T06:00:00.000Z',
     collectedAt: '2026-12-15T12:15:00.000Z',
-    priorityScore: 72,
+    priorityScore: 6,
     priorityTier: 'high',
     priorityReason: 'Strategic energy grid link',
     references: [
@@ -148,9 +149,15 @@ test('computePriorityScore ranks corroborated official breaking news above older
     headline: 'Local municipal solar lighting conference concludes',
   });
 
+  assert.ok(urgentScore >= 8 && urgentScore <= 10);
+  assert.ok(standardScore >= 1 && standardScore <= 4);
   assert.ok(urgentScore > standardScore);
   assert.equal(classifyPriorityTier(urgentScore), 'urgent');
+  assert.equal(classifyPriorityTier(6), 'high');
   assert.equal(classifyPriorityTier(standardScore), 'standard');
+  assert.equal(normalizePriorityScore(95), 10);
+  assert.equal(normalizePriorityScore(64), 6);
+  assert.equal(normalizePriorityScore(3), 3);
 });
 
 test('sortStoriesByPriority and filterArticles filter by tier, workflow status, and query', () => {
@@ -176,10 +183,11 @@ test('sortStoriesByPriority and filterArticles filter by tier, workflow status, 
   assert.equal(readyOnly[0].id, 'test-suez-2');
 });
 
-test('schedule countdown calculates next 6h, 12h, and 24h sweep timestamps accurately', () => {
+test('schedule countdown calculates next 1h, 6h, 12h, and 24h sweep timestamps accurately', () => {
   const now = Date.parse('2026-12-15T12:00:00.000Z');
   const last = '2026-12-15T10:00:00.000Z';
 
+  assert.equal(getNextSweepTimestamp(last, 1, now), Date.parse('2026-12-15T13:00:00.000Z'));
   assert.equal(getNextSweepTimestamp(last, 6, now), Date.parse('2026-12-15T16:00:00.000Z'));
   assert.equal(getNextSweepTimestamp(last, 12, now), Date.parse('2026-12-15T22:00:00.000Z'));
   assert.equal(getNextSweepTimestamp(last, 24, now), Date.parse('2026-12-16T10:00:00.000Z'));
@@ -206,6 +214,8 @@ test('Telegram formatter includes verified source links and sanitizeReferences s
   assert.ok(msg.includes(sample.headlineEn));
 
   const digest = formatTelegramDigest(TEST_ARTICLES, 'ar', 3, true);
+  assert.ok(digest.includes('Middle East Scope | MES'));
+  assert.ok(digest.includes('[10/10]'));
   assert.ok(digest.includes('1.'));
   assert.ok(digest.includes('3.'));
 

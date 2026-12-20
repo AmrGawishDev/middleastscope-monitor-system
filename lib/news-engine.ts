@@ -187,19 +187,26 @@ export function computePriorityScore(inputs: PriorityInputs): number {
       ? Math.min(20, Math.max(0, inputs.breakingImpact))
       : Math.min(20, 6 + keywordHits * 4);
 
-  const total =
+  const rawTotal =
     maxAuthority +
     corroborationBonus +
     recencyScore +
     (categoryScore[inputs.category] ?? 7) +
     impactScore;
 
-  return Math.max(1, Math.min(100, Math.round(total)));
+  return normalizePriorityScore(rawTotal);
+}
+
+export function normalizePriorityScore(rawScore: number): number {
+  if (!Number.isFinite(rawScore) || rawScore <= 0) return 1;
+  const scaled = rawScore > 10 ? Math.round(rawScore / 10) : Math.round(rawScore);
+  return Math.max(1, Math.min(10, scaled));
 }
 
 export function classifyPriorityTier(score: number): PriorityTier {
-  if (score >= 82) return 'urgent';
-  if (score >= 66) return 'high';
+  const normalized = normalizePriorityScore(score);
+  if (normalized >= 8) return 'urgent';
+  if (normalized >= 5) return 'high';
   return 'standard';
 }
 
@@ -346,7 +353,7 @@ export function buildDefaultCarouselSlides(
   const headline = isAr ? article.headlineAr : article.headlineEn;
   const summary = isAr ? article.summaryAr : article.summaryEn;
   const points = isAr ? article.keyPointsAr : article.keyPointsEn;
-  const rawPrimaryRef = article.references[0]?.sourceName || 'Mashreq Desk';
+  const rawPrimaryRef = article.references[0]?.sourceName || 'Middle East Scope | MES';
   const primaryRef = isAr ? localizeSourceNameAr(rawPrimaryRef) : rawPrimaryRef;
   const regionLabel = isAr ? localizeRegionAr(article.regionTag) : article.regionTag;
   const categoryLabel = isAr ? localizeCategoryAr(article.category) : article.category;
@@ -476,8 +483,9 @@ export function formatTelegramMessage(
         ? 'HIGH PRIORITY'
         : 'REGIONAL BRIEF';
 
+  const score = normalizePriorityScore(article.priorityScore);
   const lines: string[] = [
-    `[${priorityLabel} | ${article.regionTag}]`,
+    `[${score}/10 · ${priorityLabel} | ${article.regionTag}]`,
     headline,
     '',
     summary,
@@ -512,17 +520,18 @@ export function formatTelegramDigest(
   const ranked = sortStoriesByPriority(articles).slice(0, limit);
   const isAr = lang === 'ar';
   const header = isAr
-    ? `موجز مشرق الإخباري — أهم ${ranked.length} أخبار في الشرق الأوسط`
-    : `Mashreq Desk — Top ${ranked.length} Middle East Priorities`;
+    ? `Middle East Scope | MES — أهم ${ranked.length} أخبار في الشرق الأوسط`
+    : `Middle East Scope | MES — Top ${ranked.length} Middle East Priorities`;
 
   const sections = ranked.map((article, idx) => {
+    const score = normalizePriorityScore(article.priorityScore);
     const title = isAr ? article.headlineAr : article.headlineEn;
     const summary = isAr ? article.summaryAr : article.summaryEn;
     const refLine =
       includeReferences && article.references[0] && isSafeHttpUrl(article.references[0].url)
         ? `\n${isAr ? 'المصدر' : 'Source'}: ${article.references[0].sourceName} (${article.references[0].url})`
         : '';
-    return `${idx + 1}. ${title}\n${summary}${refLine}`;
+    return `${idx + 1}. [${score}/10] ${title}\n${summary}${refLine}`;
   });
 
   return `${header}\n${'─'.repeat(28)}\n\n${sections.join('\n\n')}`;

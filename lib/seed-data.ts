@@ -56,5 +56,5 @@ export const DEFAULT_TELEGRAM_PREFS: TelegramPreferences = {
   digestCount: 3,
   language: 'ar',
   includeReferences: true,
-  channelHandle: '@mashreq_desk_news',
+  channelHandle: '@mes_news_official',
 };

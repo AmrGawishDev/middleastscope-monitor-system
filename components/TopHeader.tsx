@@ -106,11 +106,11 @@ export function ManagerSidebar({
           onClick={() => onTabChange('desk')}
           className="text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BE123C] cursor-pointer"
         >
-          <span className="block font-serif text-lg font-semibold tracking-tight text-slate-900 leading-none">
-            Mashreq Desk
+          <span className="block font-serif text-[15px] font-semibold tracking-tight text-slate-900 leading-tight">
+            Middle East Scope | MES
           </span>
           <span className="mt-1 block text-[11px] font-medium text-slate-500">
-            Instagram Page Manager
+            Newsroom &amp; Page Manager
           </span>
         </button>
       </div>
@@ -216,9 +216,9 @@ export default function TopHeader({
           <button
             type="button"
             onClick={() => onTabChange('desk')}
-            className="lg:hidden font-serif text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            className="lg:hidden font-serif text-base sm:text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Mashreq Desk
+            Middle East Scope | MES
           </button>
 
           <div className="hidden lg:flex items-center gap-2 text-sm min-w-0">

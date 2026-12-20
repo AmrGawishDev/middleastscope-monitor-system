@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
         DEFAULT_SOURCES.map((s) => `• ${s.name}: ${s.url}`).join('\n');
     } else {
       reply =
-        'Mashreq Desk Telegram Bot\nCommands:\n/top — Live top 3 prioritized Middle East stories (AR)\n/top en — Live top 3 prioritized Middle East stories (EN)\n/sources — List configured official & wire sources';
+        'Middle East Scope | MES Telegram Bot\nCommands:\n/top — Live top 3 prioritized Middle East stories (AR)\n/top en — Live top 3 prioritized Middle East stories (EN)\n/sources — List configured official & wire sources';
     }
 
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();

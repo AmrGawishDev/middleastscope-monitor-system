@@ -13,7 +13,7 @@ const ALJAZEERA_OFFICIAL_RSS =
   'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9';
 
 const FETCH_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (compatible; MashreqDeskBot/1.0; +https://mashreqdesk.local)',
+  'User-Agent': 'Mozilla/5.0 (compatible; MiddleEastScopeBot/1.0; +https://middleeastscope.local)',
   Accept: 'application/rss+xml, application/xml, text/xml, text/html;q=0.8',
 };
 

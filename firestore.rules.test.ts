@@ -45,6 +45,7 @@ test('Dirty Dozen #6-#12: strict key blueprints, path ID hardening, timestamps, 
   assert.ok(rulesText.includes('incoming().updatedAt == request.time'));
   assert.ok(rulesText.includes("data.url.matches('^https?://.+')"));
   assert.ok(rulesText.includes('isValidStringList(data.keyPointsEn, 6)'));
+  assert.ok(rulesText.includes('data.cadence in [0, 1, 6, 12, 24]'));
   assert.ok(rulesText.includes("existing().workflowStatus != 'posted'"));
 });
 

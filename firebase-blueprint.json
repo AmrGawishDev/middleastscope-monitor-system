@@ -2,7 +2,7 @@
   "entities": {
     "ApprovedManager": {
       "title": "ApprovedManager",
-      "description": "Authorized Google account allowed to access the Mashreq Desk manager console and trigger API actions.",
+      "description": "Authorized Google account allowed to access the Middle East Scope | MES manager console and trigger API actions.",
       "type": "object",
       "properties": {
         "email": {
@@ -67,8 +67,8 @@
       "properties": {
         "cadence": {
           "type": "number",
-          "enum": [0, 6, 12, 24],
-          "description": "Automated sweep interval in hours (0 = manual)."
+          "enum": [0, 1, 6, 12, 24],
+          "description": "Automated sweep interval in hours (1 = hourly default, 0 = manual)."
         },
         "language": {
           "type": "string",
@@ -262,7 +262,8 @@
           "maxLength": 80
         },
         "priorityScore": {
-          "type": "number"
+          "type": "number",
+          "description": "Priority indicator on a 1-10 scale (8-10 urgent/red, 5-7 lower/yellow, 1-4 lowest/green)."
         },
         "priorityTier": {
           "type": "string",

@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  Compass,
   Copy,
   Layers,
   Rss,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {
   LanguageMode,
+  NewsAnalysis,
   NewsArticle,
   NewsCategory,
   NewsSource,
@@ -20,11 +22,13 @@ import type {
   SourceFetchReport,
   WorkflowStatus,
 } from '@/lib/types';
+import NewsAnalysisPanel from './NewsAnalysisPanel';
 import {
   extractDomain,
   filterArticles,
   formatRelativeTime,
   isSafeHttpUrl,
+  normalizePriorityScore,
 } from '@/lib/news-engine';
 
 interface NewsDeskViewProps {
@@ -44,6 +48,10 @@ interface NewsDeskViewProps {
   onUpdateStatus: (articleId: string, status: WorkflowStatus) => void;
   onInspectScrapedFeeds: () => void;
   sendingTelegramId: string | null;
+  analysesByKey: Record<string, NewsAnalysis>;
+  analyzingKey: string | null;
+  analysisError: string | null;
+  onAnalyzeArticle: (article: NewsArticle, forceRefresh?: boolean) => void;
 }
 
 const WORKFLOW_TABS: Array<{ id: WorkflowStatus | 'active' | 'all'; label: string }> = [
@@ -56,10 +64,10 @@ const WORKFLOW_TABS: Array<{ id: WorkflowStatus | 'active' | 'all'; label: strin
 ];
 
 const PRIORITY_OPTIONS: Array<{ id: PriorityTier | 'all'; label: string }> = [
-  { id: 'all', label: 'All Priorities' },
-  { id: 'urgent', label: 'Urgent' },
-  { id: 'high', label: 'High Priority' },
-  { id: 'standard', label: 'Standard' },
+  { id: 'all', label: 'All Priorities (1–10)' },
+  { id: 'urgent', label: 'Red · Breaking (8–10)' },
+  { id: 'high', label: 'Yellow · Lower (5–7)' },
+  { id: 'standard', label: 'Green · Lowest (1–4)' },
 ];
 
 const CATEGORIES: Array<NewsCategory | 'all'> = [
@@ -83,12 +91,42 @@ const WORKFLOW_STATUS_LABELS: Record<WorkflowStatus, string> = {
 function priorityLabel(tier: PriorityTier, lang: LanguageMode): string {
   if (lang === 'ar') {
     if (tier === 'urgent') return 'عاجل';
-    if (tier === 'high') return 'مهم';
-    return 'موجز';
+    if (tier === 'high') return 'متوسط';
+    return 'منخفض';
   }
-  if (tier === 'urgent') return 'Urgent';
-  if (tier === 'high') return 'High';
-  return 'Standard';
+  if (tier === 'urgent') return 'Breaking';
+  if (tier === 'high') return 'Lower';
+  return 'Lowest';
+}
+
+function priorityIndicatorClasses(tier: PriorityTier): {
+  box: string;
+  score: string;
+  label: string;
+  dot: string;
+} {
+  if (tier === 'urgent') {
+    return {
+      box: 'bg-red-50 border-red-200',
+      score: 'text-red-700',
+      label: 'text-red-700',
+      dot: 'bg-red-600',
+    };
+  }
+  if (tier === 'high') {
+    return {
+      box: 'bg-amber-50 border-amber-300',
+      score: 'text-amber-800',
+      label: 'text-amber-700',
+      dot: 'bg-amber-400',
+    };
+  }
+  return {
+    box: 'bg-emerald-50 border-emerald-200',
+    score: 'text-emerald-700',
+    label: 'text-emerald-700',
+    dot: 'bg-emerald-600',
+  };
 }
 
 function statusTextClass(status: WorkflowStatus): string {
@@ -122,13 +160,20 @@ export default function NewsDeskView({
   onUpdateStatus,
   onInspectScrapedFeeds,
   sendingTelegramId,
+  analysesByKey,
+  analyzingKey,
+  analysisError,
+  onAnalyzeArticle,
 }: NewsDeskViewProps) {
   const [search, setSearch] = useState('');
   const [workflowTab, setWorkflowTab] = useState<WorkflowStatus | 'active' | 'all'>('active');
   const [tierFilter, setTierFilter] = useState<PriorityTier | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<NewsCategory | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string>('');
+  const [inspectorTab, setInspectorTab] = useState<'brief' | 'analysis'>('brief');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const inspectorAsideRef = useRef<HTMLElement | null>(null);
+  const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isAr = language === 'ar';
   const enabledSourcesCount = sources.filter((s) => s.enabled).length;
@@ -166,6 +211,50 @@ export default function NewsDeskView({
 
   const selectedArticle =
     filtered.find((a) => a.id === selectedId) ?? filtered[0] ?? null;
+  const selectedArticleId = selectedArticle?.id ?? '';
+  const selectedAnalysisKey = selectedArticle ? `${selectedArticle.id}:${language}` : '';
+  const selectedAnalysis = selectedAnalysisKey ? analysesByKey[selectedAnalysisKey] ?? null : null;
+  const isAnalyzingSelected = Boolean(selectedAnalysisKey && analyzingKey === selectedAnalysisKey);
+
+  useEffect(() => {
+    if (inspectorScrollRef.current) {
+      inspectorScrollRef.current.scrollTop = 0;
+    }
+  }, [selectedArticleId, inspectorTab]);
+
+  const scrollInspectorIntoViewIfNeeded = () => {
+    if (typeof window === 'undefined') return;
+    window.setTimeout(() => {
+      const aside = inspectorAsideRef.current;
+      if (!aside) return;
+      const rect = aside.getBoundingClientRect();
+      if (window.innerWidth < 1280 || rect.top > 96) {
+        aside.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
+
+  const handleOpenAnalysisForStory = (story: NewsArticle) => {
+    setSelectedId(story.id);
+    setInspectorTab('analysis');
+    const key = `${story.id}:${language}`;
+    if (!analysesByKey[key]) {
+      onAnalyzeArticle(story, false);
+    }
+    scrollInspectorIntoViewIfNeeded();
+  };
+
+  const handleSelectRelatedArticle = (relatedId: string) => {
+    const existsInFiltered = filtered.some((a) => a.id === relatedId);
+    if (!existsInFiltered) {
+      setSearch('');
+      setWorkflowTab('all');
+      setTierFilter('all');
+      setCategoryFilter('all');
+    }
+    setSelectedId(relatedId);
+    setInspectorTab('brief');
+  };
 
   const handleCopyBrief = async (article: NewsArticle) => {
     const headline = isAr ? article.headlineAr : article.headlineEn;
@@ -445,27 +534,34 @@ export default function NewsDeskView({
                     }`}
                   >
                     <div className="p-4 flex items-start gap-3.5">
-                      {/* Priority Score Column */}
-                      <div className="w-11 shrink-0 pt-0.5 text-center">
-                        <span
-                          className={`block font-mono tabular-nums text-base font-semibold leading-none ${
-                            story.priorityTier === 'urgent'
-                              ? 'text-[#BE123C]'
-                              : 'text-slate-900'
-                          }`}
-                        >
-                          {story.priorityScore}
-                        </span>
-                        <span
-                          className={`mt-1 block text-[10px] font-medium ${
-                            story.priorityTier === 'urgent'
-                              ? 'text-[#BE123C]'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          {priorityLabel(story.priorityTier, language)}
-                        </span>
-                      </div>
+                      {/* Color-Coded 1–10 Priority Indicator */}
+                      {(() => {
+                        const score10 = normalizePriorityScore(story.priorityScore);
+                        const styles = priorityIndicatorClasses(story.priorityTier);
+                        return (
+                          <div
+                            aria-label={`Priority ${score10} out of 10 (${priorityLabel(story.priorityTier, language)})`}
+                            className={`w-14 shrink-0 py-1.5 px-1 text-center rounded-sm border ${styles.box}`}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <span
+                                aria-hidden="true"
+                                className={`w-2 h-2 rounded-full shrink-0 ${styles.dot}`}
+                              />
+                              <span
+                                className={`font-mono tabular-nums text-sm font-bold leading-none ${styles.score}`}
+                              >
+                                {score10}/10
+                              </span>
+                            </div>
+                            <span
+                              className={`mt-1 block text-[10px] font-semibold leading-none ${styles.label}`}
+                            >
+                              {priorityLabel(story.priorityTier, language)}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       {/* Story Headline & Metadata */}
                       <div className="min-w-0 flex-1">
@@ -521,6 +617,22 @@ export default function NewsDeskView({
                           </button>
                           <button
                             type="button"
+                            onClick={() => handleOpenAnalysisForStory(story)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-sm whitespace-nowrap cursor-pointer"
+                          >
+                            <Compass className="w-3 h-3" />
+                            <span>
+                              {analysesByKey[`${story.id}:${language}`]
+                                ? isAr
+                                  ? 'التحليل (جاهز)'
+                                  : 'Analysis ✓'
+                                : isAr
+                                  ? 'تحليل (7)'
+                                  : 'Analyze (7)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onSendToTelegram(story)}
                             disabled={sendingTelegramId === story.id}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50 rounded-sm whitespace-nowrap cursor-pointer"
@@ -560,14 +672,26 @@ export default function NewsDeskView({
           {/* Right: Editorial Brief & Publishing Inspector */}
           {selectedArticle && (
             <aside
+              ref={inspectorAsideRef}
               aria-label="Selected story brief inspector"
-              className="xl:col-span-5 xl:sticky xl:top-20 bg-white border border-slate-200 rounded-md overflow-hidden"
+              className="xl:col-span-5 xl:sticky xl:top-20 scroll-mt-20 xl:max-h-[calc(100vh-6.5rem)] flex flex-col bg-white border border-slate-200 rounded-md overflow-hidden"
             >
-              <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono tabular-nums font-semibold text-slate-900">
-                    Priority {selectedArticle.priorityScore}/100
-                  </span>
+                  {(() => {
+                    const score10 = normalizePriorityScore(selectedArticle.priorityScore);
+                    const styles = priorityIndicatorClasses(selectedArticle.priorityTier);
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm border font-mono tabular-nums font-semibold ${styles.box} ${styles.score}`}
+                      >
+                        <span aria-hidden="true" className={`w-2 h-2 rounded-full ${styles.dot}`} />
+                        <span>
+                          Priority {score10}/10 · {priorityLabel(selectedArticle.priorityTier, language)}
+                        </span>
+                      </span>
+                    );
+                  })()}
                   <span aria-hidden="true" className="text-slate-300">
                     ·
                   </span>
@@ -593,149 +717,255 @@ export default function NewsDeskView({
                 </label>
               </div>
 
-              <div className="p-5 space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
-                {/* Real scraped image ONLY if present on the source feed */}
-                {selectedArticle.imageUrl && isSafeHttpUrl(selectedArticle.imageUrl) && (
-                  <div className="aspect-[16/9] w-full bg-slate-100 border border-slate-200 rounded-sm overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/api/image-proxy?url=${encodeURIComponent(selectedArticle.imageUrl)}`}
-                      alt={isAr ? selectedArticle.headlineAr : selectedArticle.headlineEn}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
-                      }}
+              {/* Inspector Sub-Navigation: Brief & Takeaways vs 7-Point Strategic Analysis */}
+              <div
+                role="tablist"
+                aria-label="Story inspector view"
+                className="shrink-0 grid grid-cols-2 border-b border-slate-200 bg-white"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === 'brief'}
+                  onClick={() => setInspectorTab('brief')}
+                  className={`py-2.5 px-4 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+                    inspectorTab === 'brief'
+                      ? 'border-slate-900 text-slate-900 bg-slate-50/50'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {isAr ? 'الملخص ونقاط الكاروسيل' : 'Brief & Takeaways'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === 'analysis'}
+                  onClick={() => {
+                    setInspectorTab('analysis');
+                    scrollInspectorIntoViewIfNeeded();
+                  }}
+                  className={`py-2.5 px-4 text-xs font-semibold border-b-2 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    inspectorTab === 'analysis'
+                      ? 'border-[#BE123C] text-slate-900 bg-slate-50/50'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <Compass className="w-3.5 h-3.5 text-[#BE123C]" />
+                  <span>{isAr ? 'التحليل الاستراتيجي (7)' : '7-Point Analysis'}</span>
+                  {selectedAnalysis && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0"
                     />
-                  </div>
-                )}
+                  )}
+                </button>
+              </div>
 
-                <div>
-                  <p className="text-xs text-slate-500">
-                    {selectedArticle.regionTag} · {formatRelativeTime(selectedArticle.publishedAt)}{' '}
-                    · {selectedArticle.priorityReason}
-                  </p>
-                  <h2
-                    className={`mt-2 text-lg sm:text-xl font-semibold text-slate-900 leading-snug text-balance ${
-                      isAr ? 'font-arabic' : ''
-                    }`}
-                  >
-                    {isAr ? selectedArticle.headlineAr : selectedArticle.headlineEn}
-                  </h2>
-                  <p
-                    className={`mt-2.5 text-sm text-slate-700 leading-relaxed ${
-                      isAr ? 'font-arabic' : ''
-                    }`}
-                  >
-                    {isAr ? selectedArticle.summaryAr : selectedArticle.summaryEn}
-                  </p>
-                </div>
+              <div
+                ref={inspectorScrollRef}
+                className="flex-1 min-h-0 xl:overflow-y-auto overscroll-contain p-5 space-y-5"
+                dir={isAr ? 'rtl' : 'ltr'}
+              >
+                {inspectorTab === 'analysis' ? (
+                  <NewsAnalysisPanel
+                    article={selectedArticle}
+                    allArticles={articles}
+                    language={language}
+                    analysis={selectedAnalysis}
+                    isAnalyzing={isAnalyzingSelected}
+                    error={analysisError}
+                    onRunAnalysis={(force) => onAnalyzeArticle(selectedArticle, force)}
+                    onSelectRelatedArticle={handleSelectRelatedArticle}
+                  />
+                ) : (
+                  <>
+                    {/* Real scraped image ONLY if present on the source feed */}
+                    {selectedArticle.imageUrl && isSafeHttpUrl(selectedArticle.imageUrl) && (
+                      <div className="aspect-[16/9] w-full bg-slate-100 border border-slate-200 rounded-sm overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/api/image-proxy?url=${encodeURIComponent(selectedArticle.imageUrl)}`}
+                          alt={isAr ? selectedArticle.headlineAr : selectedArticle.headlineEn}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
+                          }}
+                        />
+                      </div>
+                    )}
 
-                {/* Key Takeaways */}
-                {(isAr ? selectedArticle.keyPointsAr : selectedArticle.keyPointsEn).length > 0 && (
-                  <div className="pt-4 border-t border-slate-200">
-                    <h3 className="text-xs font-semibold text-slate-500 mb-2">
-                      {isAr ? 'أبرز النقاط للكاروسيل' : 'Key Carousel Takeaways'}
-                    </h3>
-                    <ul className={`space-y-2 text-sm text-slate-700 ${isAr ? 'font-arabic' : ''}`}>
-                      {(isAr ? selectedArticle.keyPointsAr : selectedArticle.keyPointsEn).map(
-                        (point, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="font-mono tabular-nums text-xs text-slate-400 mt-0.5 shrink-0">
-                              0{idx + 1}.
-                            </span>
-                            <span>{point}</span>
-                          </li>
-                        )
-                      )}
-                    </ul>
-                  </div>
-                )}
+                    <div>
+                      <p className="text-xs text-slate-500">
+                        {selectedArticle.regionTag} ·{' '}
+                        {formatRelativeTime(selectedArticle.publishedAt)} ·{' '}
+                        {selectedArticle.priorityReason}
+                      </p>
+                      <h2
+                        className={`mt-2 text-lg sm:text-xl font-semibold text-slate-900 leading-snug text-balance ${
+                          isAr ? 'font-arabic' : ''
+                        }`}
+                      >
+                        {isAr ? selectedArticle.headlineAr : selectedArticle.headlineEn}
+                      </h2>
+                      <p
+                        className={`mt-2.5 text-sm text-slate-700 leading-relaxed ${
+                          isAr ? 'font-arabic' : ''
+                        }`}
+                      >
+                        {isAr ? selectedArticle.summaryAr : selectedArticle.summaryEn}
+                      </p>
+                    </div>
 
-                {/* Alternate Language Reference */}
-                <div className="pt-4 border-t border-slate-200">
-                  <p className="text-xs font-semibold text-slate-500 mb-1">
-                    {isAr ? 'English Headline' : 'العنوان بالعربية'}
-                  </p>
-                  <p
-                    dir={isAr ? 'ltr' : 'rtl'}
-                    className={`text-xs text-slate-700 leading-relaxed ${
-                      isAr ? 'text-left' : 'font-arabic text-right'
-                    }`}
-                  >
-                    {isAr ? selectedArticle.headlineEn : selectedArticle.headlineAr}
-                  </p>
-                </div>
-
-                {/* Verified Clickable Source Links */}
-                <div className="pt-4 border-t border-slate-200">
-                  <p className="text-xs font-semibold text-slate-500 mb-2">
-                    {isAr ? 'المصادر الموثقة' : 'Verified Source Links'} (
-                    {selectedArticle.references.length})
-                  </p>
-                  <div className="space-y-1.5">
-                    {selectedArticle.references.map((ref, idx) =>
-                      isSafeHttpUrl(ref.url) ? (
-                        <a
-                          key={`${ref.url}-${idx}`}
-                          href={ref.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-sm text-slate-800 transition-colors"
+                    {/* Key Takeaways */}
+                    {(isAr ? selectedArticle.keyPointsAr : selectedArticle.keyPointsEn).length >
+                      0 && (
+                      <div className="pt-4 border-t border-slate-200">
+                        <h3 className="text-xs font-semibold text-slate-500 mb-2">
+                          {isAr ? 'أبرز النقاط للكاروسيل' : 'Key Carousel Takeaways'}
+                        </h3>
+                        <ul
+                          className={`space-y-2 text-sm text-slate-700 ${isAr ? 'font-arabic' : ''}`}
                         >
-                          <span className="truncate font-medium">
-                            {ref.sourceName}
-                            <span className="ml-1.5 font-mono text-slate-400">
-                              ({extractDomain(ref.url)})
+                          {(isAr ? selectedArticle.keyPointsAr : selectedArticle.keyPointsEn).map(
+                            (point, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="font-mono tabular-nums text-xs text-slate-400 mt-0.5 shrink-0">
+                                  0{idx + 1}.
+                                </span>
+                                <span>{point}</span>
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Inline 7-Point Strategic Analysis Callout directly under Key Carousel Takeaways */}
+                    <div className="pt-4 border-t border-slate-200">
+                      <div className="bg-slate-50 border border-slate-200 rounded-sm p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                            <Compass className="w-3.5 h-3.5 text-[#BE123C] shrink-0" />
+                            <span>
+                              {isAr
+                                ? 'التحليل الإخباري والاستراتيجي (7 آليات)'
+                                : '7-Mechanism Strategic Analysis'}
                             </span>
-                          </span>
-                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                        </a>
-                      ) : null
-                    )}
-                  </div>
-                </div>
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                            {selectedAnalysis
+                              ? `${selectedAnalysis.classification.eventNature} · ${selectedAnalysis.classification.topic}`
+                              : isAr
+                                ? 'تصنيف الحدث، الأهمية الاستراتيجية، تحقق المصادر، الروايات، السياق، التداعيات، والخط الزمني.'
+                                : 'Classification, strategic significance, source check, narratives, context, impact & timeline.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAnalysisForStory(selectedArticle)}
+                          className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-900 hover:bg-slate-100 rounded-sm whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {selectedAnalysis
+                            ? isAr
+                              ? 'عرض التحليل'
+                              : 'View Analysis'
+                            : isAr
+                              ? 'تشغيل التحليل'
+                              : 'Run Analysis'}
+                        </button>
+                      </div>
+                    </div>
 
-                {/* Primary Publishing Actions */}
-                <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenInstagramStudio(selectedArticle)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-md whitespace-nowrap cursor-pointer"
-                  >
-                    <Layers className="w-4 h-4" />
-                    <span>{isAr ? 'تصميم منشور إنستغرام' : 'Design Instagram Post'}</span>
-                  </button>
+                    {/* Alternate Language Reference */}
+                    <div className="pt-4 border-t border-slate-200">
+                      <p className="text-xs font-semibold text-slate-500 mb-1">
+                        {isAr ? 'English Headline' : 'العنوان بالعربية'}
+                      </p>
+                      <p
+                        dir={isAr ? 'ltr' : 'rtl'}
+                        className={`text-xs text-slate-700 leading-relaxed ${
+                          isAr ? 'text-left' : 'font-arabic text-right'
+                        }`}
+                      >
+                        {isAr ? selectedArticle.headlineEn : selectedArticle.headlineAr}
+                      </p>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onSendToTelegram(selectedArticle)}
-                    disabled={sendingTelegramId === selectedArticle.id}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-60 rounded-md whitespace-nowrap cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'تيليغرام' : 'Telegram'}</span>
-                  </button>
+                    {/* Verified Clickable Source Links */}
+                    <div className="pt-4 border-t border-slate-200">
+                      <p className="text-xs font-semibold text-slate-500 mb-2">
+                        {isAr ? 'المصادر الموثقة' : 'Verified Source Links'} (
+                        {selectedArticle.references.length})
+                      </p>
+                      <div className="space-y-1.5">
+                        {selectedArticle.references.map((ref, idx) =>
+                          isSafeHttpUrl(ref.url) ? (
+                            <a
+                              key={`${ref.url}-${idx}`}
+                              href={ref.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-sm text-slate-800 transition-colors"
+                            >
+                              <span className="truncate font-medium">
+                                {ref.sourceName}
+                                <span className="ml-1.5 font-mono text-slate-400">
+                                  ({extractDomain(ref.url)})
+                                </span>
+                              </span>
+                              <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                            </a>
+                          ) : null
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleCopyBrief(selectedArticle)}
-                    aria-label="Copy story brief"
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
-                  >
-                    {copiedId === selectedArticle.id ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+              {/* Pinned Primary Publishing Actions Footer */}
+              <div
+                dir={isAr ? 'rtl' : 'ltr'}
+                className="shrink-0 px-5 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center gap-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenInstagramStudio(selectedArticle)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium bg-slate-900 text-white hover:bg-slate-800 rounded-md whitespace-nowrap cursor-pointer"
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>{isAr ? 'تصميم منشور إنستغرام' : 'Design Instagram Post'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSendToTelegram(selectedArticle)}
+                  disabled={sendingTelegramId === selectedArticle.id}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 disabled:opacity-60 rounded-md whitespace-nowrap cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تيليغرام' : 'Telegram'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyBrief(selectedArticle)}
+                  aria-label="Copy story brief"
+                  className="inline-flex items-center justify-center gap-1 px-3 py-2.5 text-xs font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md whitespace-nowrap cursor-pointer"
+                >
+                  {copiedId === selectedArticle.id ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
               </div>
             </aside>
           )}

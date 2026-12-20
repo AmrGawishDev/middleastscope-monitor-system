@@ -81,7 +81,7 @@ ${
     const { text } = await runStructuredInteraction({
       input: prompt,
       systemInstruction:
-        'You are the social media editor for Mashreq Desk, an authoritative Middle East Instagram news publication.',
+        'You are the social media editor for Middle East Scope | MES, an authoritative Middle East Instagram news publication.',
       schema: INSTAGRAM_DRAFT_SCHEMA,
     });
 

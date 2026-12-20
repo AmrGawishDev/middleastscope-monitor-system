@@ -19,7 +19,7 @@ export type NewsCategory =
   | 'Energy'
   | 'Regional Security';
 
-export type ScheduleCadence = 6 | 12 | 24 | 0; // 0 = manual only
+export type ScheduleCadence = 1 | 6 | 12 | 24 | 0; // 0 = manual only
 
 export interface NewsSource {
   id: string;
@@ -132,3 +132,82 @@ export interface TelegramPreferences {
   includeReferences: boolean;
   channelHandle: string;
 }
+
+export type EventNature =
+  | 'Political'
+  | 'Military'
+  | 'Economic'
+  | 'Diplomatic'
+  | 'Security';
+
+export type SourceDiversityRating = 'High' | 'Moderate' | 'Single-Source';
+
+export type MonitoringStatus = 'Emerging' | 'Escalating' | 'Ongoing' | 'Stabilizing';
+
+export interface NarrativePerspective {
+  actor: string;
+  framing: string;
+}
+
+export interface HistoricalPrecedent {
+  period: string;
+  event: string;
+  connection: string;
+}
+
+export interface EventTimelineEntry {
+  date: string;
+  development: string;
+  source?: string;
+  linkedArticleId?: string;
+}
+
+export interface NewsAnalysis {
+  articleId: string;
+  language: LanguageMode;
+  generatedAt: string;
+  modelUsed?: string;
+  classification: {
+    countries: string[];
+    topic: string;
+    partiesInvolved: string[];
+    eventNature: EventNature;
+  };
+  strategicSignificance: {
+    importanceSummary: string;
+    balanceOfPowerImpact: string;
+    internationalRelationsImpact: string;
+  };
+  sourceVerification: {
+    originalSources: string[];
+    relayedOutlets: string[];
+    diversityRating: SourceDiversityRating;
+    verificationNotes: string;
+  };
+  narrativeAnalysis: {
+    perspectives: NarrativePerspective[];
+    areasOfAgreement: string[];
+    areasOfDisagreement: string[];
+    neutralityNote: string;
+  };
+  historicalContext: {
+    background: string;
+    linkedPrecedents: HistoricalPrecedent[];
+  };
+  impactAssessment: {
+    local: string;
+    regional: string;
+    international: string;
+    political: string;
+    economic: string;
+    security: string;
+  };
+  eventMonitoring: {
+    eventThreadTitle: string;
+    monitoringStatus: MonitoringStatus;
+    linkedArticleIds: string[];
+    timeline: EventTimelineEntry[];
+    watchpoints: string[];
+  };
+}
+

@@ -49,6 +49,7 @@ interface SourcesScheduleViewProps {
 }
 
 const CADENCE_OPTIONS: Array<{ value: ScheduleCadence; label: string; detail: string }> = [
+  { value: 1, label: 'Every 1 Hour', detail: 'Hourly live updates (24/day)' },
   { value: 6, label: 'Every 6 Hours', detail: '4 automated sweeps per day' },
   { value: 12, label: 'Every 12 Hours', detail: 'Morning & evening desk editions' },
   { value: 24, label: 'Every 24 Hours', detail: 'Daily Middle East briefing' },
@@ -162,8 +163,8 @@ export default function SourcesScheduleView({
             Sources & Automated Schedule
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Configure the official portals, Facebook pages, and news sites scraped on your 6h, 12h,
-            or 24h schedule.
+            Configure the official portals, Facebook pages, and news sites scraped automatically
+            every hour (or on your custom 6h, 12h, or 24h schedule).
           </p>
         </div>
         <div className="text-xs font-mono tabular-nums text-slate-600">
@@ -171,15 +172,15 @@ export default function SourcesScheduleView({
         </div>
       </div>
 
-      {/* Section 01: Automated Check Interval (6h / 12h / 24h) */}
+      {/* Section 01: Automated Check Interval (1h / 6h / 12h / 24h) */}
       <section aria-labelledby="schedule-heading" className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-4">
           <h2 id="schedule-heading" className="font-serif text-xl font-semibold text-[#181614]">
             01. Check Frequency
           </h2>
           <p className="mt-2 text-sm text-stone-600 leading-relaxed">
-            Choose how frequently Mashreq Desk sweeps your official pages and news websites for
-            breaking Middle East developments.
+            Choose how frequently Middle East Scope | MES sweeps your official pages and news
+            websites for breaking Middle East developments.
           </p>
 
           <div className="mt-5 pt-4 border-t border-stone-200 space-y-2 text-xs text-stone-600">
@@ -206,7 +207,7 @@ export default function SourcesScheduleView({
         </div>
 
         <div className="lg:col-span-8 bg-white border border-stone-200 p-5 sm:p-6 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {CADENCE_OPTIONS.map((option) => {
               const selected = cadence === option.value;
               return (

@@ -2,20 +2,20 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Mashreq Desk — Middle East Newsroom & Instagram Studio',
+  title: 'Middle East Scope | MES — Newsroom & Instagram Studio',
   description:
-    'Middle East newsroom desk that monitors official government pages and regional news outlets, prioritizes breaking developments with source citations, sends Telegram briefings, and designs on-demand Instagram single and carousel posts.',
+    'Middle East Scope | MES monitors official government pages and regional news outlets hourly, prioritizes breaking developments on a 1–10 scale with verified source citations, sends Telegram briefings, and designs on-demand Instagram posts.',
   openGraph: {
-    title: 'Mashreq Desk — Middle East Newsroom & Instagram Studio',
+    title: 'Middle East Scope | MES — Newsroom & Instagram Studio',
     description:
-      'Prioritized Middle East & Egypt newsroom desk with verified source citations, Telegram bot briefings, scheduled sweeps, and on-demand Instagram carousel generation.',
+      'Hourly Middle East & Egypt newsroom desk with 1–10 color-coded priority indicators, verified source citations, Telegram bot briefings, and on-demand Instagram carousel generation.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Mashreq Desk — Middle East Newsroom & Instagram Studio',
+    title: 'Middle East Scope | MES — Newsroom & Instagram Studio',
     description:
-      'Prioritized Middle East & Egypt newsroom desk with verified source citations, Telegram bot briefings, scheduled sweeps, and on-demand Instagram carousel generation.',
+      'Hourly Middle East & Egypt newsroom desk with 1–10 color-coded priority indicators, verified source citations, Telegram bot briefings, and on-demand Instagram carousel generation.',
   },
 };
 
